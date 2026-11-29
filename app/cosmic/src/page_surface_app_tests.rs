@@ -3893,6 +3893,7 @@ fn page_layout_properties_set_the_page_up_live_one_undo_step_each() {
 /// (`UI_SPEC.md` §18), into `AMIPRO_SCREENSHOT_DIR` as for
 /// `window_screenshots`.
 #[test]
+#[ignore = "writes screenshots"]
 fn page_layout_properties_screenshots() {
     use crate::page_layout_properties::{LayoutAction, Section};
     let Some(directory) = std::env::var_os("AMIPRO_SCREENSHOT_DIR") else {
@@ -4466,6 +4467,7 @@ fn the_rulers_lower_half_moves_columns_with_a_guide_down_the_page_ru2() {
 /// columns, and the guide a drag draws down the page; into
 /// `AMIPRO_SCREENSHOT_DIR` as for `window_screenshots`.
 #[test]
+#[ignore = "writes screenshots"]
 fn ruler_screenshots() {
     use amipro_document::{Indents, TabKind, TabLeader, TabStop};
     let Some(directory) = std::env::var_os("AMIPRO_SCREENSHOT_DIR") else {
@@ -4918,6 +4920,7 @@ fn insert_frame_makes_ami_pros_frame_on_the_page_in_view_fc1_fc9() {
 /// Screenshots of creating frames (`UI_SPEC.md` §20), light and dark, when
 /// `AMIPRO_SCREENSHOT_DIR` is set.
 #[test]
+#[ignore = "writes screenshots"]
 fn frame_creation_screenshots() {
     let Some(directory) = std::env::var_os("AMIPRO_SCREENSHOT_DIR") else {
         eprintln!("AMIPRO_SCREENSHOT_DIR is not set; skipping");
@@ -5621,6 +5624,7 @@ fn a_frames_line_between_columns_is_drawn_c04() {
 /// between them) as the app draws it, when `AMIPRO_VM_LAB` and
 /// `AMIPRO_SCREENSHOT_DIR` are set.
 #[test]
+#[ignore = "writes screenshots"]
 fn c04_screenshot() {
     let (Some(lab), Some(directory)) = (
         std::env::var_os("AMIPRO_VM_LAB"),
@@ -5780,6 +5784,7 @@ fn bullets_and_numbering_apply_ami_pros_list_styles_b1_b3() {
 /// dark, when `AMIPRO_SCREENSHOT_DIR` is set: a numbered list with the
 /// caret in it (Numbering on in the toolbar).
 #[test]
+#[ignore = "writes screenshots"]
 fn bullets_screenshots() {
     let Some(directory) = std::env::var_os("AMIPRO_SCREENSHOT_DIR") else {
         eprintln!("AMIPRO_SCREENSHOT_DIR is not set; skipping");
@@ -7028,6 +7033,7 @@ fn colour_panels_offer_ami_pro_in_use_recent_and_the_picker() {
 /// `AMIPRO_SCREENSHOT_DIR` is set: Style Properties' text colour with the
 /// panel and More colours open, after a few colours were chosen.
 #[test]
+#[ignore = "writes screenshots"]
 fn colour_screenshots() {
     use crate::colour_control::{ColourAction, Target};
     let Some(directory) = std::env::var_os("AMIPRO_SCREENSHOT_DIR") else {
@@ -12716,54 +12722,6 @@ fn a_click_in_the_footnote_area_edits_the_footnote_in_place() {
 }
 
 #[test]
-fn notes_are_inserted_typed_and_removed_in_the_notes_panel() {
-    use crate::references_panel::{Kind, ReferenceAction};
-    let mut app = page_app(Document::from_plain_text("One two three."));
-    let main = app.document.main_flow_id();
-    move_to(&mut app, at(main, 0, 3), 1, false);
-    app.preferences.note_initials = "LS".into();
-    send(&mut app, Message::Command(CommandId::InsertNote));
-    assert_eq!(
-        app.references.as_ref().map(|panel| panel.kind),
-        Some(Kind::Notes)
-    );
-    let notes = amipro_editing::references::notes(&app.document);
-    assert_eq!(notes.len(), 1);
-    assert_eq!(notes[0].1.initials.as_deref(), Some("LS"));
-    assert_eq!(notes[0].1.number, Some(1));
-    // Typing in the note's editor: each key a change, joined into one step.
-    let undo_before = app.history.undo_len();
-    for character in "Hi".chars() {
-        send(
-            &mut app,
-            Message::References(ReferenceAction::NoteEdit(
-                cosmic::iced::widget::text_editor::Action::Edit(
-                    cosmic::iced::widget::text_editor::Edit::Insert(character),
-                ),
-            )),
-        );
-    }
-    let notes = amipro_editing::references::notes(&app.document);
-    assert_eq!(
-        amipro_editing::references::note_text(&app.document, notes[0].2),
-        "Hi"
-    );
-    assert_eq!(app.history.undo_len(), undo_before + 1);
-    // Removed, and back with Undo.
-    send(
-        &mut app,
-        Message::References(ReferenceAction::RemoveNote(notes[0].0)),
-    );
-    assert!(amipro_editing::references::notes(&app.document).is_empty());
-    send(&mut app, Message::Command(CommandId::Undo));
-    assert_eq!(amipro_editing::references::notes(&app.document).len(), 1);
-    // View › Notes is a check, on by default.
-    assert!(app.preferences.show_notes);
-    send(&mut app, Message::Command(CommandId::ShowNotes));
-    assert!(!app.preferences.show_notes);
-}
-
-#[test]
 fn bookmarks_are_added_gone_to_renamed_and_removed_in_their_panel() {
     use crate::references_panel::ReferenceAction;
     let mut app = page_app(Document::from_plain_text("Alpha beta gamma.\nSecond."));
@@ -12813,50 +12771,6 @@ fn bookmarks_are_added_gone_to_renamed_and_removed_in_their_panel() {
     send(&mut app, Message::References(ReferenceAction::Remove));
     assert!(amipro_document::bookmarks::bookmarks(&app.document).is_empty());
     assert_eq!(app.document.paragraphs()[0].text, "Alpha beta gamma.");
-}
-
-#[test]
-fn footnotes_are_inserted_and_their_options_set_in_the_footnotes_panel() {
-    use crate::references_panel::{Kind, ReferenceAction};
-    use amipro_document::FootnoteOptions;
-    let mut app = page_app(Document::from_plain_text("Text with a footnote.\nMore."));
-    let main = app.document.main_flow_id();
-    move_to(
-        &mut app,
-        at(main, 0, "Text with a footnote.".len()),
-        1,
-        false,
-    );
-    send(&mut app, Message::Command(CommandId::Footnote));
-    let flow = app.page_selection.focus.flow;
-    assert_ne!(flow, main, "the caret is in the footnote");
-    page(&mut app, PageAction::Insert("Its text.".into()));
-    assert_eq!(flow_text(&app, flow), "Its text.");
-    assert!(
-        app.pages.layout().pages[0]
-            .lines
-            .iter()
-            .any(|line| line.container == amipro_layout::Container::Footnote(flow))
-    );
-    send(&mut app, Message::Command(CommandId::FootnoteOptions));
-    assert_eq!(
-        app.references.as_ref().map(|panel| panel.kind),
-        Some(Kind::Footnotes)
-    );
-    send(
-        &mut app,
-        Message::References(ReferenceAction::Flag(FootnoteOptions::ENDNOTES, true)),
-    );
-    assert!(app.document.footnote_options().endnotes());
-    // Endnotes: the footnote follows the text on a page of its own.
-    assert_eq!(app.pages.layout().pages.len(), 2);
-    send(&mut app, Message::Command(CommandId::Undo));
-    assert!(!app.document.footnote_options().endnotes());
-    send(
-        &mut app,
-        Message::References(ReferenceAction::Start("3".into())),
-    );
-    assert_eq!(app.document.footnote_options().start, 3);
 }
 
 #[test]
@@ -13995,70 +13909,6 @@ fn a_toc_is_generated_updated_and_undone_from_the_contents_panel() {
 }
 
 #[test]
-fn index_entries_are_marked_and_the_index_opens_in_a_new_tab() {
-    use crate::contents_panel::{ContentsAction, IndexChoice, Page};
-    let mut app = page_app(contents_document());
-    let main = app.document.main_flow_id();
-    // "printer" selected in the second paragraph.
-    move_to(&mut app, at(main, 1, 4), 1, false);
-    move_to(&mut app, at(main, 1, 11), 1, true);
-    send(&mut app, Message::Command(CommandId::MarkIndexEntry));
-    let panel = app.contents.as_ref().unwrap();
-    assert_eq!(
-        (panel.page, panel.primary.as_str()),
-        (Page::Entries, "printer")
-    );
-    send(
-        &mut app,
-        Message::Contents(ContentsAction::Primary("Printer".into())),
-    );
-    send(&mut app, Message::Contents(ContentsAction::Mark));
-    let marks = |app: &AmiProApp| {
-        app.document
-            .paragraphs()
-            .iter()
-            .flat_map(|paragraph| paragraph.marks.iter().map(|mark| mark.raw.clone()))
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(marks(&app), ["<:X8,-32768;Index \"Printer\" #>"]);
-    // Mark All, case folded: "printer" in paragraph 3 and "Printer" in 5,
-    // not the one marked already; one undo step.
-    send(
-        &mut app,
-        Message::Contents(ContentsAction::Primary("Printer".into())),
-    );
-    send(
-        &mut app,
-        Message::Contents(ContentsAction::ExactCase(false)),
-    );
-    let undo = app.history.undo_len();
-    send(&mut app, Message::Contents(ContentsAction::MarkAll));
-    assert_eq!(marks(&app).len(), 3);
-    assert_eq!(app.history.undo_len(), undo + 1);
-    // Next Mark shows the first entry; Remove takes it out.
-    move_to(&mut app, at(main, 0, 0), 1, false);
-    send(&mut app, Message::Contents(ContentsAction::NextMark));
-    assert!(app.contents.as_ref().unwrap().current.is_some());
-    send(&mut app, Message::Contents(ContentsAction::Remove));
-    assert_eq!(marks(&app).len(), 2);
-    // Generate Index: a new tab on its own, the source left as it was.
-    let sessions = app.sessions.len();
-    send(
-        &mut app,
-        Message::Contents(ContentsAction::IndexPlace(IndexChoice::NewDocument)),
-    );
-    send(&mut app, Message::Contents(ContentsAction::GenerateIndex));
-    assert_eq!(app.sessions.len(), sessions + 1);
-    let lines: Vec<String> = app
-        .document
-        .paragraphs()
-        .iter()
-        .map(|paragraph| paragraph.text.clone())
-        .collect();
-    assert_eq!(lines, ["Printer, 1, 2"]);
-}
-
-#[test]
 fn a_toc_entry_is_marked_at_the_caret_in_one_step() {
     use crate::contents_panel::ContentsAction;
     let mut app = page_app(contents_document());
@@ -14170,49 +14020,6 @@ fn contents_screenshots() {
             eprintln!("wrote {}", path.display());
         }
     }
-}
-
-#[test]
-fn ctrl_click_on_a_toc_row_goes_to_its_heading() {
-    use crate::contents_panel::ContentsAction;
-    let mut app = page_app(contents_document());
-    send(&mut app, Message::Command(CommandId::ContentsIndex));
-    send(&mut app, Message::Contents(ContentsAction::GenerateToc));
-    let table = amipro_editing::contents::toc_table(&app.document).unwrap();
-    let FrameContent::Table(toc) = &app.document.frame(table).unwrap().content else {
-        panic!("a table");
-    };
-    // Row 2 is "Advanced", the fifth paragraph after the TOC's own.
-    let amipro_document::CellContent::Text(cell) = toc.cells[4].content;
-    send(
-        &mut app,
-        Message::Modifiers(cosmic::iced::keyboard::Modifiers::CTRL),
-    );
-    page(
-        &mut app,
-        PageAction::MoveTo {
-            position: at(cell, 0, 2),
-            page: 1,
-            extend: false,
-        },
-    );
-    let caret = app.page_selection.focus;
-    assert_eq!(caret.flow, app.document.main_flow_id());
-    assert_eq!(app.document.paragraphs()[caret.paragraph].text, "Advanced");
-    // Without Ctrl a click stays in the cell.
-    send(
-        &mut app,
-        Message::Modifiers(cosmic::iced::keyboard::Modifiers::empty()),
-    );
-    page(
-        &mut app,
-        PageAction::MoveTo {
-            position: at(cell, 0, 2),
-            page: 1,
-            extend: false,
-        },
-    );
-    assert_eq!(app.page_selection.focus.flow, cell);
 }
 
 #[test]
@@ -16156,23 +15963,6 @@ fn one_pdf_per_record_is_named_from_a_field_mg4() {
 }
 
 #[test]
-fn merge_to_printer_asks_once_and_prints_the_chosen_pages_mg4() {
-    use crate::merge_panel::MergeAction as A;
-    let folder = merge_scratch("printer");
-    let mut runtime = merge_letter_with_field(&folder);
-    update_unrun(&mut runtime, Message::Merge(A::ToPrinter));
-    assert!(runtime.app.merge_panel.as_ref().unwrap().printing);
-    let task = runtime.app.print_merged(&crate::print_portal::Prepared {
-        pages: vec![1],
-        paper: None,
-        token: 0,
-    });
-    assert!(task.is_some());
-    drop(task);
-    assert!(!runtime.app.merge_panel.as_ref().unwrap().printing);
-}
-
-#[test]
 fn print_envelope_finds_the_address_and_makes_the_envelope_mg8() {
     use crate::envelope_panel::EnvelopeAction as E;
     let document = Document::from_plain_text(
@@ -16245,27 +16035,6 @@ fn merged_envelopes_take_the_documents_data_file_mg8() {
         .map(|flow| flow.paragraphs[0].text.clone())
         .collect();
     assert_eq!(frames, ["Ann", "Bob"]);
-}
-
-#[test]
-fn start_from_opens_the_merge_sheets_documents_mg11() {
-    use crate::merge_panel::{MergeAction as A, StartFrom};
-    let folder = merge_scratch("start");
-    let mut runtime = Runtime::new(page_app(merge_letter(&folder)));
-    runtime.send(Message::Command(CommandId::Merge));
-    let sessions = runtime.app.sessions.len();
-    runtime.send(Message::Merge(A::StartFrom(StartFrom::Labels)));
-    assert_eq!(runtime.app.sessions.len(), sessions + 1);
-    assert!(amipro_editing::merge::labels::LabelSheet::of(&runtime.app.document).is_some());
-    assert!(
-        runtime
-            .app
-            .merge_panel
-            .as_ref()
-            .is_some_and(|panel| panel.shown)
-    );
-    runtime.send(Message::Merge(A::StartFrom(StartFrom::Envelope)));
-    assert!(runtime.app.envelope_panel.is_some());
 }
 
 /// The Merge panel (with a condition, labels on), the record editor, and

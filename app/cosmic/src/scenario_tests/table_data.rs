@@ -1139,6 +1139,7 @@ fn a_formula_cell_refuses_typing_and_takes_gestures_td7() {
 /// The Formula section, an error, a REF cell, and the headings, light and
 /// dark, into `AMIPRO_SCREENSHOT_DIR` (as `window_screenshots`).
 #[test]
+#[ignore = "writes screenshots"]
 fn table_data_screenshots() {
     let Some(directory) = std::env::var_os("AMIPRO_SCREENSHOT_DIR") else {
         eprintln!("AMIPRO_SCREENSHOT_DIR is not set; skipping");
@@ -1558,6 +1559,7 @@ fn the_sort_panels_widgets_take_clicks_td8() {
 /// `AMIPRO_SCREENSHOT_DIR=DIR`: the Sort panel on a table and on text, in
 /// both themes.
 #[test]
+#[ignore = "writes screenshots"]
 fn sort_panel_screenshots() {
     let Some(directory) = std::env::var_os("AMIPRO_SCREENSHOT_DIR") else {
         eprintln!("AMIPRO_SCREENSHOT_DIR is not set; skipping");

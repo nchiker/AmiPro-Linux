@@ -79,3 +79,9 @@ rev = "dbc62f2d899cdbfbe43d170689ddc0290db663f4"
 
 [workspace]
 
+
+# Dependencies optimised in debug and test builds: the tests spend most of
+# their time in layout, shaping, and drawing code. The app's own crate stays
+# unoptimised, so rebuilding after a change is as before.
+[profile.dev.package."*"]
+opt-level = 2

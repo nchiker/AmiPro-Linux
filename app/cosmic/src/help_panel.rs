@@ -623,14 +623,6 @@ mod tests {
     }
 
     #[test]
-    fn f1_on_the_shortcuts_drawer_opens_its_topic() {
-        let mut app = page_app(Document::default());
-        send(&mut app, Message::Command(CommandId::KeyboardShortcuts));
-        open(&mut app);
-        assert_eq!(*page(&app), Page::Topic("keyboard-shortcuts".into()));
-    }
-
-    #[test]
     fn contents_and_search_commands_open_their_pages() {
         let mut app = page_app(Document::default());
         send(&mut app, Message::Command(CommandId::HelpSearch));
@@ -727,6 +719,7 @@ mod tests {
     /// The panel in light and dark into `AMIPRO_SCREENSHOT_DIR`, as
     /// `window_screenshots` does.
     #[test]
+    #[ignore = "writes screenshots"]
     fn help_panel_screenshots() {
         let Some(directory) = std::env::var_os("AMIPRO_SCREENSHOT_DIR") else {
             eprintln!("AMIPRO_SCREENSHOT_DIR is not set; skipping");

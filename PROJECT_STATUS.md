@@ -17,7 +17,7 @@ From 2026-11-04 (SU1), each run adds one line here; its details are in its docs/
 - 2026-11-28, measurement unit (§53): inches or centimetres; scenarios found nine defects (among them an inch value left in a box being read as centimetres, and untouched boxes moving lengths by a few twips), all fixed. Physical check pending.
 - 2026-11-29, test cleanup: the normal build's test phase from about 480 s to about 70 s; default 858 pass, text editor 138; handoff in `docs/SESSION_HANDOFF.md`.
 - 2026-11-29, release 0.1.4 (the work of 2026-11-28/29): `tools/verify.sh --release` passed (core 831, default 858, text editor 138, all features 865). Physical checks of the new features pending.
-- 2026-11-29, PHYSICAL PASS (user: "all checks already passed", not item by item): spreadsheet paste, AutoCorrect, Preferences and Ctrl+N, centimetres, crash recovery after `kill -9`, runs C and D. This replaces the "pending" notes for these in older lines.
+- 2026-11-29, PHYSICAL PASS (user: "all checks already passed", not item by item): spreadsheet paste, AutoCorrect, Preferences and Ctrl+N, centimetres, crash recovery after `kill -9`, runs C and D. This replaces the "pending" notes for these in older lines. Printing also passed (user, the same day); PDF export was not mentioned.
 
 **Phase:** Phase 6 close-out; the Phase 5 queue is complete (runs A–D built and physically checked). Older phase text below is kept as a record.
 

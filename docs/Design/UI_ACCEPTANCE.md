@@ -1458,6 +1458,9 @@ PHYSICAL PASS (user: "all checks already passed") for spreadsheet paste
 (§42). It answers the list in `docs/SESSION_HANDOFF.md`; checklist boxes were
 not reported one by one, and the app used was not stated.
 
+Later the same day: printing PHYSICAL PASS (user: "printing workds
+correctly"). PDF export was not mentioned.
+
 ## 11. Physical sign-off summary
 
 | Gate | Result | Evidence/date | Remaining issue |

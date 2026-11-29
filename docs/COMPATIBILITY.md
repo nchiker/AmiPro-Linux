@@ -54,7 +54,7 @@ characters are shortened on Save As SAM and listed.
 | Plain text | Built, tested | The text; tables as tab-separated rows; frames' text after their anchor's paragraph. Headers and footers, pictures, and all formatting are lost |
 | Markdown | Built, awaiting physical check | Headings, lists, quotes, code, bold, italic, strikethrough, tables, footnotes, pictures beside the file. Always lost: page layout; fonts, sizes, and colours; tab stops, indents, alignment, and spacing; other styles; table cells that span or hold several paragraphs |
 | PDF (and PDF/A-2b on request) | Built, awaiting physical check | Written from the same layout as the screen with embedded fonts; PDF/A is validated as it is written |
-| Print | Built, awaiting physical check | Through the desktop's print portal. The portal applies copies, collate, reverse, and odd or even pages; the app sends only the chosen page range |
+| Print | Built, physically checked | Through the desktop's print portal. The portal applies copies, collate, reverse, and odd or even pages; the app sends only the chosen page range |
 | Charts | Built, awaiting physical check | Save Chart as Image (PNG or SVG); Copy as CSV |
 
 Save As and Export show the loss list before writing, built from the same code
@@ -96,7 +96,7 @@ Partial; Decided against; Deferred; Not planned.
 | Line numbering | Built | Commands run (CM1-CM12) | |
 | Passwords | Built | Twins; Ami Pro's 7 protected files re-protect byte for byte | |
 | Find and Replace | Built | Physically checked 2026-10-20 | |
-| Print and PDF | Built, awaiting physical check | Print-pdf run | Printer Setup is decided against: the desktop's portal chooses the printer |
+| Print and PDF | Built, awaiting physical check | Print-pdf run; printing physically checked 2026-11-29, PDF export not reported | Printer Setup is decided against: the desktop's portal chooses the printer |
 | Page Setup, Status Bar toggle, Fast Format, inserted rulers | Built | Live pass on a private display, 2026-11-07 | |
 | Macros (`.SMM`, Record, Playback) | Deferred | `FEATURE_PARITY.md` MA-01 | No date set. A document that names a macro opens without running it |
 | Revision marking, Revision Insertion, Doc Compare | Not planned | `docs/KNOWN_LIMITATIONS.md` | Revision data in a file is kept untouched |

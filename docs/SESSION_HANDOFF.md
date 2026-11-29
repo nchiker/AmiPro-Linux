@@ -60,7 +60,8 @@ work) is in `docs/HANDOFF_ARCHIVE.md`.
 PHYSICAL PASS (user, 2026-11-29: "all checks already passed") for the list this
 handoff held: spreadsheet paste, AutoCorrect, Preferences with Ctrl+N,
 centimetres, crash recovery after `kill -9`, and runs C and D. Items were not
-reported one by one, and the app used for them was not stated.
+reported one by one, and the app used for them was not stated. Printing also
+passed (user, same day); PDF export was not mentioned.
 
 ## Open
 

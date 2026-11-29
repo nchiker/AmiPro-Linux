@@ -1525,22 +1525,14 @@ fn the_sort_panels_widgets_take_clicks_td8() {
         rt.redraw();
     });
     let mut found = Vec::new();
-    let mut y = 100.0;
-    while y < Runtime::WINDOW.height - 40.0 {
-        for x in (24..300).step_by(24) {
-            for message in s.rt.click_unrun(
-                cosmic::iced::mouse::Button::Left,
-                cosmic::iced::Point::new(x as f32, y),
-            ) {
-                if let Message::Sort(action) = message {
-                    let name = format!("{action:?}");
-                    if !found.contains(&name) {
-                        found.push(name);
-                    }
-                }
+    let rows = steps(100.0, Runtime::WINDOW.height - 40.0, 10.0);
+    for message in s.rt.clicked(grid(rows, steps(24.0, 300.0, 24.0))) {
+        if let Message::Sort(action) = message {
+            let name = format!("{action:?}");
+            if !found.contains(&name) {
+                found.push(name);
             }
         }
-        y += 10.0;
     }
     for wanted in [
         "Sort",

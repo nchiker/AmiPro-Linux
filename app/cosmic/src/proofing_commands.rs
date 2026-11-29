@@ -22,7 +22,7 @@ use crate::{AmiProApp, FileDialogResult, Message, PageSelection};
 type Task = cosmic::app::Task<Message>;
 
 /// The pause after a change before the words are checked as you type.
-const IDLE: std::time::Duration = std::time::Duration::from_millis(350);
+pub(crate) const IDLE: std::time::Duration = std::time::Duration::from_millis(350);
 
 /// `AMIPRO_TRACE_SPELL=FILE`: each step of the as-you-type check written
 /// to FILE, for finding where it stops on the desktop.
@@ -1491,13 +1491,16 @@ impl AmiProApp {
         self.spell_generation += 1;
         let (session, generation) = (self.id, self.spell_generation);
         trace_spell(|| format!("sync: scheduled session {session} generation {generation}"));
+        let pause = self.spelling.pause.unwrap_or(IDLE);
         Some(cosmic::task::future(async move {
-            let (done, wait) = cosmic::iced::futures::channel::oneshot::channel();
-            std::thread::spawn(move || {
-                std::thread::sleep(IDLE);
-                let _ = done.send(());
-            });
-            let _ = wait.await;
+            if !pause.is_zero() {
+                let (done, wait) = cosmic::iced::futures::channel::oneshot::channel();
+                std::thread::spawn(move || {
+                    std::thread::sleep(pause);
+                    let _ = done.send(());
+                });
+                let _ = wait.await;
+            }
             Message::Proofing(ProofingAction::Idle {
                 session,
                 generation,

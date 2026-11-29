@@ -2186,6 +2186,27 @@ fn the_status_bar_page_arrows_and_go_to_move_by_pages() {
     draw_window(&app);
 }
 
+/// The points of a click scan, row by row: every `xs` at each of `ys`.
+fn grid(
+    ys: impl IntoIterator<Item = f32>,
+    xs: impl IntoIterator<Item = f32> + Clone,
+) -> Vec<cosmic::iced::Point> {
+    ys.into_iter()
+        .flat_map(|y| {
+            xs.clone()
+                .into_iter()
+                .map(move |x| cosmic::iced::Point::new(x, y))
+        })
+        .collect()
+}
+
+/// `from`, then every `step` after it while below `end`.
+fn steps(from: f32, end: f32, step: f32) -> impl Iterator<Item = f32> + Clone {
+    (0..)
+        .map(move |index| from + index as f32 * step)
+        .take_while(move |value| *value < end)
+}
+
 /// Each scrollable's id and vertical scroll.
 struct ScrollProbe(Vec<(Option<cosmic::iced::widget::Id>, f32)>);
 
@@ -2332,19 +2353,10 @@ impl Runtime {
     /// Delivers `events` to the window one at a time, each with the pointer
     /// at its point, as the runtime does: the messages they publish go
     /// through [`Self::send`] before the next event. Returns those
-    /// messages.
+    /// messages. Print… and Export PDF… run tasks that open the desktop's
+    /// own dialogs through its portals: a click that may reach one goes
+    /// through [`Self::click_unrun`] or [`Self::sweep`].
     fn events(&mut self, events: &[(cosmic::iced::Event, cosmic::iced::Point)]) -> Vec<Message> {
-        self.deliver(events, true)
-    }
-
-    /// Delivers `events` as [`Self::events`] does, running their messages
-    /// only when `run` is set: Print… and Export PDF… run tasks that open
-    /// the desktop's own dialogs through its portals.
-    fn deliver(
-        &mut self,
-        events: &[(cosmic::iced::Event, cosmic::iced::Point)],
-        run: bool,
-    ) -> Vec<Message> {
         let mut published = Vec::new();
         for (event, point) in events {
             let mut ui = cosmic::iced::runtime::user_interface::UserInterface::build(
@@ -2365,9 +2377,7 @@ impl Runtime {
             for message in messages {
                 if let cosmic::Action::App(message) = message {
                     published.push(message.clone());
-                    if run {
-                        self.send(message);
-                    }
+                    self.send(message);
                 }
             }
         }
@@ -2381,51 +2391,130 @@ impl Runtime {
         button: cosmic::iced::mouse::Button,
         point: cosmic::iced::Point,
     ) -> Vec<Message> {
-        self.click_running(button, point, true)
+        let events = Self::click_events(button).map(|event| {
+            let event = match event {
+                cosmic::iced::Event::Mouse(cosmic::iced::mouse::Event::CursorMoved { .. }) => {
+                    cosmic::iced::Event::Mouse(cosmic::iced::mouse::Event::CursorMoved {
+                        position: point,
+                    })
+                }
+                event => event,
+            };
+            (event, point)
+        });
+        self.events(&events)
     }
 
     /// A click whose messages are only returned, not run (see
-    /// [`Self::deliver`]).
+    /// [`Self::events`]).
     fn click_unrun(
         &mut self,
         button: cosmic::iced::mouse::Button,
         point: cosmic::iced::Point,
     ) -> Vec<Message> {
-        self.click_running(button, point, false)
+        self.sweep_with(button, [point], |_, published| Some(published))
+            .expect("one point")
     }
 
-    fn click_running(
+    /// Clicks the left button at each of `points` in turn, as
+    /// [`Self::click_unrun`] does, until `visit` returns something for a
+    /// click's point and messages. The interface is built once for all the
+    /// points: nothing is run, so the app, and with it the view, stays as it
+    /// is (building it anew for every event made the click scans the slowest
+    /// tests by far). The widgets keep their own state from one event to the
+    /// next (an opened dropdown, a focused field), and an interface a widget
+    /// calls outdated is built again, as the runtime does.
+    fn sweep<T>(
+        &mut self,
+        points: impl IntoIterator<Item = cosmic::iced::Point>,
+        visit: impl FnMut(cosmic::iced::Point, Vec<Message>) -> Option<T>,
+    ) -> Option<T> {
+        self.sweep_with(cosmic::iced::mouse::Button::Left, points, visit)
+    }
+
+    fn sweep_with<T>(
         &mut self,
         button: cosmic::iced::mouse::Button,
-        point: cosmic::iced::Point,
-        run: bool,
-    ) -> Vec<Message> {
+        points: impl IntoIterator<Item = cosmic::iced::Point>,
+        mut visit: impl FnMut(cosmic::iced::Point, Vec<Message>) -> Option<T>,
+    ) -> Option<T> {
+        use cosmic::iced::runtime::user_interface::{State, UserInterface};
+        let mut ui = UserInterface::build(
+            cosmic::ApplicationExt::view_main(&self.app),
+            self.window,
+            self.cache.take().expect("the interface's cache"),
+            &mut self.renderer,
+        );
+        let mut found = None;
+        for point in points {
+            let mut published = Vec::new();
+            for event in Self::click_events(button) {
+                let event = match event {
+                    cosmic::iced::Event::Mouse(cosmic::iced::mouse::Event::CursorMoved {
+                        ..
+                    }) => cosmic::iced::Event::Mouse(cosmic::iced::mouse::Event::CursorMoved {
+                        position: point,
+                    }),
+                    event => event,
+                };
+                let mut messages = Vec::new();
+                let (state, _) = ui.update(
+                    std::slice::from_ref(&event),
+                    cosmic::iced::mouse::Cursor::Available(point),
+                    &mut self.renderer,
+                    &mut cosmic::iced::advanced::clipboard::Null,
+                    &mut messages,
+                );
+                if matches!(state, State::Outdated) {
+                    let cache = ui.into_cache();
+                    ui = UserInterface::build(
+                        cosmic::ApplicationExt::view_main(&self.app),
+                        self.window,
+                        cache,
+                        &mut self.renderer,
+                    );
+                }
+                published.extend(messages.into_iter().filter_map(|message| match message {
+                    cosmic::Action::App(message) => Some(message),
+                    _ => None,
+                }));
+            }
+            found = visit(point, published);
+            if found.is_some() {
+                break;
+            }
+        }
+        self.cache = Some(ui.into_cache());
+        found
+    }
+
+    /// Every message the clicks of a [`Self::sweep`] over all of `points`
+    /// publish, in order.
+    fn clicked(&mut self, points: Vec<cosmic::iced::Point>) -> Vec<Message> {
+        let mut all = Vec::new();
+        self.sweep(points, |_, published| {
+            all.extend(published);
+            None::<()>
+        });
+        all
+    }
+
+    /// A click's events: the pointer moves to the point (the position is
+    /// the caller's to fill in), the button goes down and up, and the redraw
+    /// follows with the pointer still there: an opened menu lays out its
+    /// items on it.
+    fn click_events(button: cosmic::iced::mouse::Button) -> [cosmic::iced::Event; 4] {
         use cosmic::iced::mouse::Event as Mouse;
-        self.deliver(
-            &[
-                (
-                    cosmic::iced::Event::Mouse(Mouse::CursorMoved { position: point }),
-                    point,
-                ),
-                (
-                    cosmic::iced::Event::Mouse(Mouse::ButtonPressed(button)),
-                    point,
-                ),
-                (
-                    cosmic::iced::Event::Mouse(Mouse::ButtonReleased(button)),
-                    point,
-                ),
-                // The redraw that follows, with the pointer still there: an
-                // opened menu lays out its items on it.
-                (
-                    cosmic::iced::Event::Window(cosmic::iced::window::Event::RedrawRequested(
-                        Instant::now(),
-                    )),
-                    point,
-                ),
-            ],
-            run,
-        )
+        [
+            cosmic::iced::Event::Mouse(Mouse::CursorMoved {
+                position: cosmic::iced::Point::ORIGIN,
+            }),
+            cosmic::iced::Event::Mouse(Mouse::ButtonPressed(button)),
+            cosmic::iced::Event::Mouse(Mouse::ButtonReleased(button)),
+            cosmic::iced::Event::Window(cosmic::iced::window::Event::RedrawRequested(
+                Instant::now(),
+            )),
+        ]
     }
 
     /// A double-click at `point`: both clicks delivered in one update, as
@@ -10598,13 +10687,8 @@ fn import_options_take_clicks_in_the_window() {
         path,
     )));
     let mut find = |x: f32, wanted: &dyn Fn(&Message) -> bool| {
-        (200..600).step_by(4).find_map(|y| {
-            let point = cosmic::iced::Point::new(x, y as f32);
-            runtime
-                .click_unrun(Button::Left, point)
-                .iter()
-                .any(wanted)
-                .then_some(point)
+        runtime.sweep(grid(steps(200.0, 600.0, 4.0), [x]), |point, published| {
+            published.iter().any(wanted).then_some(point)
         })
     };
     let apply = find(390.0, &|message| {
@@ -10718,7 +10802,6 @@ fn the_import_reports_buttons_take_clicks_in_the_rail() {
     // The panel's Go to and the status bar's count through the window.
     use crate::import::OptionsAction;
     use crate::import_report::ReportAction;
-    use cosmic::iced::mouse::Button;
     let path = import_file("Linked clicks.rtf", LINKED_RTF);
     let mut runtime = Runtime::new(page_app(page_fixture()));
     runtime.send(Message::OpenDialogFinished(FileDialogResult::Selected(
@@ -10727,28 +10810,28 @@ fn the_import_reports_buttons_take_clicks_in_the_rail() {
     runtime.send(Message::ImportOptions(OptionsAction::Open));
     assert!(runtime.app.import_report_shown);
     let mut found = Vec::new();
-    for y in (100..760).step_by(4) {
-        for x in [250.0, 280.0] {
-            for message in runtime.click_unrun(Button::Left, cosmic::iced::Point::new(x, y as f32))
-            {
-                if let Message::ImportReport(action) = message
-                    && !found.contains(&action)
-                {
-                    found.push(action);
-                }
-            }
+    for message in runtime.clicked(grid(steps(100.0, 760.0, 4.0), [250.0, 280.0])) {
+        if let Message::ImportReport(action) = message
+            && !found.contains(&action)
+        {
+            found.push(action);
         }
     }
     assert!(found.contains(&ReportAction::GoTo(0)), "{found:?}");
     assert!(found.contains(&ReportAction::Copy), "{found:?}");
     runtime.send(Message::ImportReport(ReportAction::Back));
     let status_y = Runtime::WINDOW.height - 14.0;
-    let shows = (300..900).step_by(8).any(|x| {
-        runtime
-            .click_unrun(Button::Left, cosmic::iced::Point::new(x as f32, status_y))
-            .iter()
-            .any(|message| matches!(message, Message::ImportReport(ReportAction::Show)))
-    });
+    let shows = runtime
+        .sweep(
+            grid([status_y], steps(300.0, 900.0, 8.0)),
+            |_, published| {
+                published
+                    .iter()
+                    .any(|message| matches!(message, Message::ImportReport(ReportAction::Show)))
+                    .then_some(())
+            },
+        )
+        .is_some();
     assert!(shows, "the status bar's count opens the report");
 }
 
@@ -10774,22 +10857,25 @@ fn import_folder_imports_a_folder_from_the_rail() {
     assert!(runtime.app.import_folder.is_some() && runtime.app.rail_open());
     // Import waits for both folders.
     let import_button = |runtime: &mut Runtime| {
-        (100..780).step_by(4).find_map(|y| {
-            let point = cosmic::iced::Point::new(150.0, y as f32);
-            runtime
-                .click_unrun(Button::Left, point)
-                .iter()
-                .any(|message| matches!(message, Message::ImportFolder(FolderAction::Import)))
-                .then_some(point)
-        })
+        runtime.sweep(
+            grid(steps(100.0, 780.0, 4.0), [150.0]),
+            |point, published| {
+                published
+                    .iter()
+                    .any(|message| matches!(message, Message::ImportFolder(FolderAction::Import)))
+                    .then_some(point)
+            },
+        )
     };
     assert!(import_button(&mut runtime).is_none());
-    let chooses = (100..500).step_by(4).any(|y| {
-        runtime
-            .click_unrun(Button::Left, cosmic::iced::Point::new(40.0, y as f32))
-            .iter()
-            .any(|message| matches!(message, Message::ImportFolder(FolderAction::ChooseFrom)))
-    });
+    let chooses = runtime
+        .sweep(grid(steps(100.0, 500.0, 4.0), [40.0]), |_, published| {
+            published
+                .iter()
+                .any(|message| matches!(message, Message::ImportFolder(FolderAction::ChooseFrom)))
+                .then_some(())
+        })
+        .is_some();
     assert!(chooses, "Choose… for From");
     runtime.send(Message::ImportFolder(FolderAction::Chosen {
         to: false,
@@ -11299,7 +11385,6 @@ fn insert_table_and_the_table_menu_through_messages() {
 #[test]
 fn table_properties_edit_the_table_live_in_the_rail() {
     use crate::table_properties::{Field, Side, TableAction};
-    use cosmic::iced::mouse::Button;
     let (mut app, frame) = table_app();
     let target = at(cell(&app.document, frame, 0, 0), 0, 0);
     move_to(&mut app, target, 1, false);
@@ -11370,17 +11455,11 @@ fn table_properties_edit_the_table_live_in_the_rail() {
     runtime.redraw();
     let mut found = Vec::new();
     let scan = |runtime: &mut Runtime, found: &mut Vec<TableAction>| {
-        for y in (90..780).step_by(6) {
-            for x in (16..320).step_by(24) {
-                for message in
-                    runtime.click_unrun(Button::Left, cosmic::iced::Point::new(x as f32, y as f32))
-                {
-                    if let Message::TableProperties(action) = message
-                        && !found.contains(&action)
-                    {
-                        found.push(action);
-                    }
-                }
+        for message in runtime.clicked(grid(steps(90.0, 780.0, 6.0), steps(16.0, 320.0, 24.0))) {
+            if let Message::TableProperties(action) = message
+                && !found.contains(&action)
+            {
+                found.push(action);
             }
         }
     };
@@ -11422,18 +11501,19 @@ fn the_insert_table_dialog_takes_clicks_in_the_window() {
     let mut runtime = Runtime::new(app);
     runtime.redraw();
     let mut found: Vec<(InsertTableAction, cosmic::iced::Point)> = Vec::new();
-    for y in (120..700).step_by(12) {
-        for x in (300..1000).step_by(12) {
-            let point = cosmic::iced::Point::new(x as f32, y as f32);
-            for message in runtime.click_unrun(Button::Left, point) {
+    runtime.sweep(
+        grid(steps(120.0, 700.0, 12.0), steps(300.0, 1_000.0, 12.0)),
+        |point, published| {
+            for message in published {
                 if let Message::InsertTable(action) = message
                     && !found.iter().any(|(seen, _)| *seen == action)
                 {
                     found.push((action, point));
                 }
             }
-        }
-    }
+            None::<()>
+        },
+    );
     let point = |wanted: InsertTableAction| {
         found
             .iter()
@@ -13095,19 +13175,11 @@ fn f7_opens_spell_check_and_the_panels_buttons_take_clicks() {
     runtime.redraw();
     // Down the rail, a click on each row: Skip is among them.
     let mut found = Vec::new();
-    let mut y = 120.0;
-    while y < Runtime::WINDOW.height - 40.0 {
-        for x in [80.0, 220.0] {
-            for message in runtime.click_unrun(
-                cosmic::iced::mouse::Button::Left,
-                cosmic::iced::Point::new(x, y),
-            ) {
-                if let Message::Proofing(action) = message {
-                    found.push(format!("{action:?}"));
-                }
-            }
+    let rows = steps(120.0, Runtime::WINDOW.height - 40.0, 6.0);
+    for message in runtime.clicked(grid(rows, [80.0, 220.0])) {
+        if let Message::Proofing(action) = message {
+            found.push(format!("{action:?}"));
         }
-        y += 6.0;
     }
     assert!(found.iter().any(|action| action == "Skip"), "{found:?}");
     assert!(
@@ -13168,7 +13240,7 @@ fn proofing_screenshots() {
     let mut grammar = proofing_app(
         "This is a apple. It was decided by the committee that the plan was in close proximity.",
     );
-    grammar.spelling.grammar = Some(test_grammar());
+    grammar.spelling.grammar = Some(crate::grammar::test_grammar());
     grammar.preferences.grammar_as_you_type = true;
     drop(grammar.update_title());
     let main_flow = grammar.document.main_flow_id();
@@ -13229,6 +13301,29 @@ fn a_stale_pause_schedules_no_other_and_the_current_one_underlines() {
         },
     );
     assert_eq!(app.spell_marks.get(&(main, 0)).map(Vec::len), Some(3));
+}
+
+/// The one test that waits the app's own pause: the check scheduled by a
+/// change arrives no sooner, and underlines the words.
+#[test]
+fn the_check_as_you_type_waits_the_apps_pause_after_a_change() {
+    let mut runtime = Runtime::new(proofing_app(""));
+    runtime.app.spelling.pause = None;
+    let main = runtime.app.document.main_flow_id();
+    let started = Instant::now();
+    runtime.send(Message::Page(PageAction::Insert("Teh ".into())));
+    let waited = started.elapsed();
+    assert!(waited >= crate::proofing_commands::IDLE, "{waited:?}");
+    assert_eq!(crate::proofing_commands::IDLE.as_millis(), 350);
+    assert!(
+        runtime
+            .app
+            .spell_marks
+            .get(&(main, 0))
+            .is_some_and(|marks| !marks.is_empty()),
+        "{:?}",
+        runtime.app.spell_marks
+    );
 }
 
 #[test]
@@ -13452,18 +13547,11 @@ fn the_right_click_menu_offers_synonyms_of_any_word() {
     assert_eq!(app.document.paragraphs()[0].text, "A great house.");
 }
 
-/// Harper's checker, made once for the tests (it takes seconds unoptimized).
-fn test_grammar() -> std::sync::Arc<crate::grammar::Grammar> {
-    static GRAMMAR: std::sync::OnceLock<std::sync::Arc<crate::grammar::Grammar>> =
-        std::sync::OnceLock::new();
-    GRAMMAR.get_or_init(crate::grammar::load).clone()
-}
-
 #[test]
 fn grammar_check_finds_replaces_and_ends_with_ami_pros_statistics() {
     use crate::proofing_panel::{GrammarState, ProofingAction as P};
     let mut app = proofing_app("This is a apple. The cat sat on the mat.");
-    app.spelling.grammar = Some(test_grammar());
+    app.spelling.grammar = Some(crate::grammar::test_grammar());
     let main = app.document.main_flow_id();
     move_to(&mut app, at(main, 0, 0), 1, false);
     assert_eq!(app.document.grammar_set(), "");
@@ -13525,7 +13613,7 @@ fn grammar_check_finds_replaces_and_ends_with_ami_pros_statistics() {
 fn grammar_is_english_only_and_underlines_when_asked() {
     use crate::proofing_panel::{GrammarState, ProofingAction as P};
     let mut app = proofing_app("This is a apple.");
-    app.spelling.grammar = Some(test_grammar());
+    app.spelling.grammar = Some(crate::grammar::test_grammar());
     let main = app.document.main_flow_id();
     // Off by default; on, a blue underline under the problem.
     assert!(!app.preferences.grammar_as_you_type);
@@ -13810,7 +13898,7 @@ fn proofing_twins() {
 fn grammar_underlines_are_worked_out_off_the_interfaces_thread() {
     use crate::proofing_panel::ProofingAction as P;
     let mut app = proofing_app("Fine words here.\nThis is a apple.");
-    app.spelling.grammar = Some(test_grammar());
+    app.spelling.grammar = Some(crate::grammar::test_grammar());
     let main = app.document.main_flow_id();
     let mut runtime = Runtime::new(app);
     // Turning them on returns the worker's task; when it is done, the
@@ -13939,19 +14027,11 @@ fn the_contents_panels_buttons_take_clicks() {
     runtime.redraw();
     let found = |runtime: &mut Runtime| {
         let mut found = Vec::new();
-        let mut y = 100.0;
-        while y < Runtime::WINDOW.height - 40.0 {
-            for x in [60.0, 150.0, 240.0] {
-                for message in runtime.click_unrun(
-                    cosmic::iced::mouse::Button::Left,
-                    cosmic::iced::Point::new(x, y),
-                ) {
-                    if let Message::Contents(action) = message {
-                        found.push(format!("{action:?}"));
-                    }
-                }
+        let rows = steps(100.0, Runtime::WINDOW.height - 40.0, 6.0);
+        for message in runtime.clicked(grid(rows, [60.0, 150.0, 240.0])) {
+            if let Message::Contents(action) = message {
+                found.push(format!("{action:?}"));
             }
-            y += 6.0;
         }
         found
     };
@@ -14567,19 +14647,11 @@ fn the_master_panels_buttons_take_clicks() {
     )));
     runtime.redraw();
     let mut found = Vec::new();
-    let mut y = 100.0;
-    while y < Runtime::WINDOW.height - 40.0 {
-        for x in [40.0, 90.0, 140.0, 200.0, 250.0] {
-            for message in runtime.click_unrun(
-                cosmic::iced::mouse::Button::Left,
-                cosmic::iced::Point::new(x, y),
-            ) {
-                if let Message::Master(action) = message {
-                    found.push(format!("{action:?}"));
-                }
-            }
+    let rows = steps(100.0, Runtime::WINDOW.height - 40.0, 6.0);
+    for message in runtime.clicked(grid(rows, [40.0, 90.0, 140.0, 200.0, 250.0])) {
+        if let Message::Master(action) = message {
+            found.push(format!("{action:?}"));
         }
-        y += 6.0;
     }
     for wanted in ["Add", "Remove", "Down", "OpenAll", "GenerateContents"] {
         assert!(
@@ -14658,21 +14730,15 @@ fn the_find_bar_searches_all_files_of_the_master_ms11() {
     // The widget path: the bar's Find Next takes the click, though the
     // master itself has no match.
     runtime.redraw();
-    let mut next = None;
     // The bar's row (Find Next sits near x 992, y 164 in the test window).
-    'scan: for y in (148..184).step_by(4) {
-        for x in (960..1_030).step_by(6) {
-            for message in runtime.click_unrun(
-                cosmic::iced::mouse::Button::Left,
-                cosmic::iced::Point::new(x as f32, y as f32),
-            ) {
-                if matches!(message, Message::Find(FindAction::Next)) {
-                    next = Some(message);
-                    break 'scan;
-                }
-            }
-        }
-    }
+    let next = runtime.sweep(
+        grid(steps(148.0, 184.0, 4.0), steps(960.0, 1_030.0, 6.0)),
+        |_, published| {
+            published
+                .into_iter()
+                .find(|message| matches!(message, Message::Find(FindAction::Next)))
+        },
+    );
     runtime.send(next.expect("Find Next takes a click"));
     let shown = |runtime: &Runtime| {
         let session = &runtime.app.sessions[runtime.app.active_session];
@@ -15468,20 +15534,14 @@ fn the_merge_panels_buttons_take_clicks() {
     // From the bottom up: a dropdown clicked opens its list over what is
     // below it.
     let sweep = |runtime: &mut Runtime, found: &mut Vec<String>| {
-        let mut y = Runtime::WINDOW.height - 40.0;
-        while y > 100.0 {
-            // Every button is wider than 20 and taller than 8 pixels.
-            for x in (1..17).map(|step| step as f32 * 20.0) {
-                for message in runtime.click_unrun(
-                    cosmic::iced::mouse::Button::Left,
-                    cosmic::iced::Point::new(x, y),
-                ) {
-                    if let Message::Merge(action) = message {
-                        found.push(format!("{action:?}"));
-                    }
-                }
+        // Every button is wider than 20 and taller than 8 pixels.
+        let rows = (0..)
+            .map(|step| Runtime::WINDOW.height - 40.0 - step as f32 * 8.0)
+            .take_while(|y| *y > 100.0);
+        for message in runtime.clicked(grid(rows, steps(20.0, 340.0, 20.0))) {
+            if let Message::Merge(action) = message {
+                found.push(format!("{action:?}"));
             }
-            y -= 8.0;
         }
     };
     use crate::merge_panel::{MergeAction as A, Step};
@@ -17606,27 +17666,29 @@ fn every_panel_header_has_styles_back_and_an_x_that_closes_the_rail() {
     if !rt.app.rail_open() {
         rt.send(Message::Command(CommandId::StylesPanel));
     }
-    let left = cosmic::iced::mouse::Button::Left;
     // The header row: where the Styles list's own X (which hides the
     // rail) is.
-    let header_y = (120..=260)
-        .step_by(4)
-        .find(|y| {
-            (150..=240).step_by(4).any(|x| {
-                rt.click_unrun(left, cosmic::iced::Point::new(x as f32, *y as f32))
+    let header_y = rt
+        .sweep(
+            grid(steps(120.0, 261.0, 4.0), steps(150.0, 241.0, 4.0)),
+            |point, published| {
+                published
                     .iter()
                     .any(|message| matches!(message, Message::Command(CommandId::StylesPanel)))
-            })
-        })
-        .expect("the Styles list's X") as f32;
+                    .then_some(point.y)
+            },
+        )
+        .expect("the Styles list's X");
     // From the right, the first press on the header row that publishes a
     // message `wanted` takes (the ruler beside the rail publishes its own,
     // which are not run).
     let find = |rt: &mut Runtime, wanted: &dyn Fn(&Message) -> bool| {
-        (150..=420).rev().step_by(3).find_map(|x| {
-            rt.click_unrun(left, cosmic::iced::Point::new(x as f32, header_y))
-                .into_iter()
-                .find(|message| wanted(message))
+        let points = (150..=420)
+            .rev()
+            .step_by(3)
+            .map(|x| cosmic::iced::Point::new(x as f32, header_y));
+        rt.sweep(points, |_, published| {
+            published.into_iter().find(|message| wanted(message))
         })
     };
     let is_back = |message: &Message| {

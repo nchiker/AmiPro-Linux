@@ -933,3 +933,245 @@ mod tests {
         std::fs::remove_dir_all(directory).unwrap();
     }
 }
+
+/// Tests of the running app that exercise this module.
+#[cfg(test)]
+mod app_tests {
+    use crate::test_support::*;
+    use crate::*;
+
+    #[test]
+    fn saving_sam_writes_over_with_a_backup_and_lists_what_ami_pro_cannot_store() {
+        let directory = scratch_directory("save-sam");
+        let mut app = test_app(
+            Document::from_plain_text("First line\nSecond line"),
+            DocumentLocation::Untitled,
+        );
+        app.dirty = true;
+        let session_id = app.id;
+        let finished = |path: PathBuf, format| Message::SaveDialogFinished {
+            session_id,
+            result: FileDialogResult::Selected(path),
+            format,
+        };
+
+        // The Format choice adds .SAM; nothing is lost, so it is written at
+        // once, and Save writes over it from then on (user, 2026-11-04).
+        send_message(
+            &mut app,
+            finished(directory.join("LETTER"), Some(SaveFormat::Sam)),
+        );
+        let written = directory.join("LETTER.SAM");
+        let bytes = std::fs::read(&written).unwrap();
+        let copy = amipro_formats::import_sam(&bytes, None, "LETTER")
+            .unwrap()
+            .document;
+        assert_eq!(copy.plain_text(), app.document.plain_text());
+        assert_eq!(app.sam_save, None);
+        assert!(!app.dirty);
+        assert_eq!(app.location, DocumentLocation::Sam(written.clone()));
+        assert_eq!(
+            app.location.save_request(),
+            SaveRequest::SaveSam(written.clone())
+        );
+        assert!(
+            app.status.starts_with("Saved Ami Pro document"),
+            "{}",
+            app.status
+        );
+        let read = |path: &std::path::Path| {
+            amipro_formats::import_sam(&std::fs::read(path).unwrap(), None, "LETTER")
+                .unwrap()
+                .document
+                .plain_text()
+        };
+
+        // Save writes over the file, keeping the original the first time.
+        let backup = directory.join("LETTER.SAM.bak");
+        app.document = Document::from_plain_text("First line\nSecond line\nThird line");
+        app.dirty = true;
+        send_message(&mut app, Message::Command(CommandId::Save));
+        assert!(!app.dirty, "{}", app.status);
+        assert_eq!(read(&written), "First line\nSecond line\nThird line");
+        assert_eq!(std::fs::read(&backup).unwrap(), bytes);
+        assert!(app.status.contains("LETTER.SAM.bak"), "{}", app.status);
+        // Later saves leave the backup as the first original.
+        app.document = Document::from_plain_text("Only line");
+        app.dirty = true;
+        send_message(&mut app, Message::Command(CommandId::Save));
+        assert_eq!(read(&written), "Only line");
+        assert_eq!(std::fs::read(&backup).unwrap(), bytes);
+        assert!(!app.status.contains(".bak"), "{}", app.status);
+
+        // Save As onto an existing Ami Pro document asks first; Cancel
+        // leaves it, Replace writes over it.
+        app.dirty = true;
+        app.document = Document::from_plain_text("Replaced");
+        let other = directory.join("OTHER.SAM");
+        std::fs::write(&other, &bytes).unwrap();
+        send_message(&mut app, finished(other.clone(), None));
+        assert_eq!(app.overwrite_confirmation.pending(), Some(other.as_path()));
+        assert!(cosmic::Application::dialog(&app).is_some());
+        send_message(&mut app, Message::CancelOverwrite);
+        assert_eq!(std::fs::read(&other).unwrap(), bytes);
+        assert!(app.dirty);
+        send_message(&mut app, finished(other.clone(), None));
+        send_message(&mut app, Message::ConfirmOverwrite);
+        assert_eq!(read(&other), "Replaced");
+        assert_eq!(
+            std::fs::read(directory.join("OTHER.SAM.bak")).unwrap(),
+            bytes
+        );
+        assert_eq!(app.location, DocumentLocation::Sam(other.clone()));
+        assert!(!app.dirty);
+
+        // A refused save opens a dialog: the status bar alone was easy to
+        // miss (user, 2026-10-13). Choose Another Name… opens the file
+        // chooser again; Cancel closes it.
+        send_message(&mut app, finished(directory.join("STYLES.STY"), None));
+        let problem = app.save_problem.clone().expect("a dialog says why");
+        assert_eq!(problem.retry, SaveRetry::SaveAs);
+        assert!(cosmic::Application::dialog(&app).is_some());
+        send_message(&mut app, Message::SaveProblemClose);
+        assert_eq!(app.save_problem, None);
+        assert!(cosmic::Application::dialog(&app).is_none());
+        send_message(&mut app, finished(directory.join("STYLES.STY"), None));
+        drop(cosmic::Application::update(
+            &mut app,
+            Message::SaveProblemRetry,
+        ));
+        assert_eq!(app.save_problem, None);
+        // A .sty name is not a document's.
+        send_message(&mut app, finished(directory.join("STYLES.STY"), None));
+        assert_eq!(
+            app.save_problem
+                .as_ref()
+                .map(|problem| problem.title.as_str()),
+            Some("Not a document name")
+        );
+        send_message(&mut app, Message::SaveProblemClose);
+
+        // A typed .sam decides the format whatever the choice says.
+        send_message(
+            &mut app,
+            finished(directory.join("memo.sam"), Some(SaveFormat::Native)),
+        );
+        assert!(directory.join("memo.sam").exists());
+        assert!(!directory.join("memo.amipro").exists());
+
+        // What Ami Pro cannot store is listed first (decision B): Cancel
+        // writes nothing, Save Anyway writes the file.
+        let mut app = test_app(
+            Document::from_plain_text("Arrows \u{2192} and \u{2190}"),
+            DocumentLocation::Untitled,
+        );
+        app.dirty = true;
+        let session_id = app.id;
+        let finished = |path: PathBuf| Message::SaveDialogFinished {
+            session_id,
+            result: FileDialogResult::Selected(path),
+            format: None,
+        };
+        let lossy = directory.join("ARROWS.SAM");
+        send_message(&mut app, finished(lossy.clone()));
+        let pending = app.sam_save.clone().expect("the loss check asks");
+        assert_eq!(pending.path, lossy);
+        assert!(!pending.losses.is_empty());
+        assert!(!lossy.exists());
+        assert!(cosmic::Application::dialog(&app).is_some());
+        send_message(&mut app, Message::CancelSamSave);
+        assert_eq!(app.sam_save, None);
+        assert!(!lossy.exists());
+        assert!(app.dirty);
+        assert!(cosmic::Application::dialog(&app).is_none());
+
+        send_message(&mut app, finished(lossy.clone()));
+        send_message(&mut app, Message::SaveSamAnyway);
+        assert_eq!(app.sam_save, None);
+        let copy = amipro_formats::import_sam(&std::fs::read(&lossy).unwrap(), None, "ARROWS")
+            .unwrap()
+            .document;
+        assert_eq!(copy.plain_text(), "Arrows ? and ?");
+        assert!(!app.dirty);
+
+        // Closing with unsaved changes: the tab closes once Save Anyway has
+        // written the file, and stays open when the user cancels.
+        app.dirty = true;
+        app.close_after_save = Some(session_id);
+        let second = directory.join("SECOND.SAM");
+        send_message(&mut app, finished(second.clone()));
+        send_message(&mut app, Message::CancelSamSave);
+        assert_eq!(app.close_after_save, None);
+        assert!(app.sessions.iter().any(|session| session.id == session_id));
+        app.close_after_save = Some(session_id);
+        send_message(&mut app, finished(second.clone()));
+        send_message(&mut app, Message::SaveSamAnyway);
+        assert!(second.exists());
+        assert!(!app.sessions.iter().any(|session| session.id == session_id));
+
+        // Save over an Ami Pro document runs the loss check too; from the
+        // close prompt, the tab closes once Save Anyway has written it.
+        let mut app = test_app(
+            Document::from_plain_text("Arrows \u{2192} again"),
+            DocumentLocation::Sam(second.clone()),
+        );
+        app.dirty = true;
+        let session_id = app.id;
+        let before = std::fs::read(&second).unwrap();
+        send_message(&mut app, Message::Command(CommandId::Save));
+        let pending = app.sam_save.clone().expect("the loss check asks");
+        assert!(pending.replace);
+        send_message(&mut app, Message::CancelSamSave);
+        assert_eq!(std::fs::read(&second).unwrap(), before);
+        app.pending_close = Some(app.active_session);
+        send_message(&mut app, Message::SaveAndClose);
+        assert!(app.sam_save.is_some());
+        assert_eq!(std::fs::read(&second).unwrap(), before);
+        send_message(&mut app, Message::SaveSamAnyway);
+        assert_eq!(
+            std::fs::read(directory.join("SECOND.SAM.bak")).unwrap(),
+            before
+        );
+        assert!(!app.sessions.iter().any(|session| session.id == session_id));
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn new_documents_have_ami_pros_doc_info_and_saves_count_the_editing_time() {
+        let document = new_document();
+        let info = document.info();
+        assert_eq!((info.revisions, info.flags), (1, 1));
+        assert!(info.created.is_some_and(|created| created > 1_700_000_000));
+        // A save adds the rounded minutes since the document was opened.
+        let mut app = test_app(document, DocumentLocation::Untitled);
+        app.opened_at = std::time::Instant::now() - std::time::Duration::from_secs(150);
+        let options = app.sam_options(1_792_520_631);
+        assert_eq!(options.saved_at, 1_792_520_631);
+        assert_eq!(options.editing_minutes, 3);
+        let written =
+            String::from_utf8_lossy(&amipro_formats::sam_document(&app.document, &options))
+                .into_owned();
+        let created = app.document.info().created.unwrap();
+        assert!(written.contains(&format!(
+            "[desc]\r\n\t\r\n\t\r\n\t\r\n\t\r\n\t\r\n\t1792520631\r\n\t1\r\n\t{created}\r\n\t3\r\n"
+        )));
+    }
+
+    #[test]
+    fn untitled_names_reuse_only_names_not_currently_open() {
+        let mut second = Document::default();
+        second.title = "Untitled 2".into();
+        let sessions = vec![
+            DocumentSession::new(
+                1,
+                Document::default(),
+                DocumentLocation::Untitled,
+                "Ready".into(),
+            ),
+            DocumentSession::new(2, second, DocumentLocation::Untitled, "Ready".into()),
+        ];
+
+        assert_eq!(next_untitled_title(&sessions), "Untitled 3");
+        assert_eq!(next_untitled_title(&sessions[1..]), "Untitled");
+    }
+}

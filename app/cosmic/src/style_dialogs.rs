@@ -468,3 +468,531 @@ pub fn use_style_sheet_dialog(
         )
         .into()
 }
+
+/// Tests of the running app that exercise this module.
+#[cfg(test)]
+mod tests {
+    use crate::test_support::*;
+    use crate::*;
+
+    #[test]
+    fn save_as_a_style_sheet_writes_a_new_sheet_and_links_the_document_sd1() {
+        let directory = std::env::temp_dir().join(format!(
+            "amipro-save-sheet-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&directory).unwrap();
+        let source = directory.join("REPORT.SAM");
+        let mut app = test_app(
+            Document::from_plain_text("Text"),
+            DocumentLocation::LegacySource(source.clone()),
+        );
+        assert!(app.command_enabled(CommandId::SaveAsStyleSheet));
+        send_message(&mut app, Message::Command(CommandId::SaveAsStyleSheet));
+        assert_eq!(app.save_sheet.as_deref(), Some(""));
+        assert!(cosmic::Application::dialog(&app).is_some());
+        send_message(
+            &mut app,
+            Message::SaveSheet(SaveSheetAction::Description("Report <sheet>".into())),
+        );
+        send_message(&mut app, Message::SaveSheet(SaveSheetAction::Choose));
+        assert_eq!(
+            app.save_sheet, None,
+            "the dialog closes for the file chooser"
+        );
+        // The portal returns a name without an extension: .STY is added.
+        let session_id = app.id;
+        send_message(
+            &mut app,
+            Message::SheetDialogFinished {
+                contents: false,
+                session_id,
+                description: "Report <sheet>".into(),
+                result: FileDialogResult::Selected(directory.join("REPORT")),
+            },
+        );
+        let written = directory.join("REPORT.STY");
+        let bytes = std::fs::read(&written).unwrap();
+        let sheet = amipro_formats::read_style_sheet(&bytes, "REPORT.STY").unwrap();
+        assert_eq!(sheet.styles.len(), app.document.styles().len());
+        assert!(String::from_utf8_lossy(&bytes).contains("[desc]\r\n\tReport <<sheet>\r\n"));
+        // Ami Pro links a saved document to the sheet it wrote (SD1).
+        assert_eq!(
+            app.document.style_sheet().map(|link| link.name.as_str()),
+            Some("REPORT.STY")
+        );
+        assert!(
+            app.document
+                .styles()
+                .values()
+                .all(|style| style.origin == amipro_document::StyleOrigin::Sheet)
+        );
+        assert!(app.dirty);
+        assert!(app.status.starts_with("Saved style sheet"));
+        // One undo step takes the link back; the sheet stays written.
+        send_message(&mut app, Message::Command(CommandId::Undo));
+        assert_eq!(app.document.style_sheet(), None);
+        assert!(written.exists());
+        // An existing file is never replaced.
+        send_message(
+            &mut app,
+            Message::SheetDialogFinished {
+                contents: false,
+                session_id,
+                description: "Again".into(),
+                result: FileDialogResult::Selected(written.clone()),
+            },
+        );
+        assert_eq!(std::fs::read(&written).unwrap(), bytes);
+        assert!(app.status.contains("already exists"));
+        // A dialog says so, and offers the file chooser again with the
+        // same description and With contents.
+        let problem = app.save_problem.take().expect("a dialog says why");
+        assert!(
+            problem.title.ends_with("already exists"),
+            "{}",
+            problem.title
+        );
+        assert_eq!(
+            problem.retry,
+            SaveRetry::StyleSheet {
+                description: "Again".into(),
+                contents: false
+            }
+        );
+        // Neither is a SAM.
+        send_message(
+            &mut app,
+            Message::SheetDialogFinished {
+                contents: false,
+                session_id,
+                description: String::new(),
+                result: FileDialogResult::Selected(source.clone()),
+            },
+        );
+        assert!(!source.exists());
+        assert!(app.status.contains("ends in .sty"));
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn create_style_bases_a_new_style_on_a_style_or_the_caret_paragraph() {
+        use style_dialogs::CreateAction;
+        let mut document =
+            Document::with_paragraphs([("Body", StyleId(1)), ("Heading", StyleId(2))]);
+        document.paragraph_mut(1).format.indents = Some(amipro_document::Indents {
+            all: 720,
+            first: 0,
+            rest: 0,
+            right: 0,
+        });
+        let mut app = test_app(document, DocumentLocation::Untitled);
+        app.editor.move_to(text_editor::Cursor {
+            position: text_editor::Position { line: 1, column: 2 },
+            selection: None,
+        });
+        let heading = app.document.styles()[&StyleId(2)].clone();
+        let count = app.document.styles().len();
+        send_message(&mut app, Message::Command(CommandId::CreateStyle));
+        let state = app.create_style.clone().unwrap();
+        assert_eq!(
+            state.base(),
+            Some(StyleId(2)),
+            "the caret paragraph's style"
+        );
+        // A taken name, letter case aside, is refused before Create.
+        send_message(
+            &mut app,
+            Message::CreateStyle(CreateAction::Name(heading.name.to_uppercase())),
+        );
+        assert!(cosmic::Application::dialog(&app).is_some());
+        send_message(&mut app, Message::CreateStyle(CreateAction::Create));
+        assert_eq!(app.document.styles().len(), count);
+        send_message(
+            &mut app,
+            Message::CreateStyle(CreateAction::Name("Mine".into())),
+        );
+        send_message(&mut app, Message::CreateStyle(CreateAction::Create));
+        assert_eq!(app.create_style, None);
+        let mine = app
+            .document
+            .styles()
+            .values()
+            .find(|style| style.name == "Mine")
+            .unwrap()
+            .clone();
+        assert_eq!(mine.font_size_points, heading.font_size_points);
+        assert_eq!(mine.indents, heading.indents);
+        assert_eq!(mine.origin, amipro_document::StyleOrigin::Document);
+        assert_eq!(
+            app.document.paragraphs()[1].style,
+            StyleId(2),
+            "kept, as in Ami Pro"
+        );
+        // Selected text: the caret paragraph's own indents join the style,
+        // in the same undo step.
+        send_message(&mut app, Message::Command(CommandId::CreateStyle));
+        send_message(
+            &mut app,
+            Message::CreateStyle(CreateAction::Name("From text".into())),
+        );
+        send_message(
+            &mut app,
+            Message::CreateStyle(CreateAction::SelectedText(true)),
+        );
+        send_message(&mut app, Message::CreateStyle(CreateAction::Create));
+        let from_text = app
+            .document
+            .styles()
+            .values()
+            .find(|style| style.name == "From text")
+            .unwrap();
+        assert_eq!(from_text.indents.all, 720);
+        send_message(&mut app, Message::Command(CommandId::Undo));
+        assert!(
+            !app.document
+                .styles()
+                .values()
+                .any(|style| style.name == "From text")
+        );
+        assert!(
+            app.document
+                .styles()
+                .values()
+                .any(|style| style.name == "Mine")
+        );
+    }
+
+    #[test]
+    fn save_as_a_style_sheet_writes_its_contents_by_default() {
+        let directory = scratch_directory("sheet-contents");
+        let mut app = test_app(
+            Document::from_plain_text("The sheet's own text"),
+            DocumentLocation::LegacySource(directory.join("MEMO.SAM")),
+        );
+        let session_id = app.id;
+        send_message(&mut app, Message::Command(CommandId::SaveAsStyleSheet));
+        assert!(
+            app.save_sheet_contents,
+            "Ami Pro's default is With contents"
+        );
+        // Turned off and on again: what the dialog has when Save… is
+        // pressed goes with the chosen file.
+        send_message(
+            &mut app,
+            Message::SaveSheet(SaveSheetAction::Contents(false)),
+        );
+        assert!(!app.save_sheet_contents);
+        send_message(
+            &mut app,
+            Message::SaveSheet(SaveSheetAction::Contents(true)),
+        );
+        send_message(&mut app, Message::SaveSheet(SaveSheetAction::Choose));
+        for (name, contents) in [("WITH", true), ("WITHOUT", false)] {
+            send_message(
+                &mut app,
+                Message::SheetDialogFinished {
+                    session_id,
+                    description: String::new(),
+                    contents,
+                    result: FileDialogResult::Selected(directory.join(name)),
+                },
+            );
+            let bytes = std::fs::read(directory.join(format!("{name}.STY"))).unwrap();
+            let text = String::from_utf8_lossy(&bytes);
+            // A new document made from the sheet starts with its text.
+            let made = amipro_formats::import_sam(&bytes, None, "From sheet")
+                .unwrap()
+                .document;
+            if contents {
+                assert!(
+                    text.contains("[edoc]\r\nThe sheet's own text\r\n"),
+                    "{text}"
+                );
+                assert!(text.contains("[Embedded]\r\n"));
+                assert_eq!(made.plain_text(), "The sheet's own text");
+            } else {
+                assert!(text.ends_with("[edoc]\r\n"), "{text}");
+                assert_eq!(made.plain_text(), "");
+            }
+        }
+        // Opening the dialog again starts with contents on.
+        send_message(&mut app, Message::Command(CommandId::SaveAsStyleSheet));
+        send_message(
+            &mut app,
+            Message::SaveSheet(SaveSheetAction::Contents(false)),
+        );
+        send_message(&mut app, Message::SaveSheet(SaveSheetAction::Cancel));
+        send_message(&mut app, Message::Command(CommandId::SaveAsStyleSheet));
+        assert!(app.save_sheet_contents);
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    /// A style sheet file whose Body Text is set in `font` and whose second
+    /// style is named `second` at 24 pt.
+    fn write_sheet(path: &std::path::Path, font: &str, second: &str, description: &str) {
+        let mut styles = amipro_document::default_styles();
+        styles.get_mut(&StyleId(1)).unwrap().font_family = font.into();
+        let style = styles.get_mut(&StyleId(2)).unwrap();
+        style.name = second.into();
+        style.font_size_points = 24.0;
+        let sheet = amipro_formats::style_sheet(
+            &Document::empty("sheet", styles),
+            &amipro_formats::SheetOptions {
+                contents: false,
+                description: description.into(),
+                saved_at: 0,
+            },
+        );
+        std::fs::write(path, sheet).unwrap();
+    }
+
+    #[test]
+    fn style_management_reverts_removes_and_moves_styles_st1() {
+        use amipro_document::StyleOrigin;
+        use style_dialogs::ManagementAction;
+        let directory = scratch_directory("management");
+        write_sheet(&directory.join("SHEET.STY"), "Arial", "Title", "Sheet");
+        let mut styles = amipro_document::default_styles();
+        let style = |id: u64, name: &str, size: f32, origin| {
+            let mut style = styles[&StyleId(1)].clone();
+            style.id = StyleId(id);
+            style.name = name.into();
+            style.font_size_points = size;
+            style.origin = origin;
+            style
+        };
+        let changed_title = style(2, "Title", 30.0, StyleOrigin::Document);
+        let mine = style(4, "Mine", 12.0, StyleOrigin::Document);
+        let bullet = style(5, "Bullet", 12.0, StyleOrigin::Sheet);
+        styles.get_mut(&StyleId(1)).unwrap().origin = StyleOrigin::Sheet;
+        for style in [changed_title, mine, bullet] {
+            styles.insert(style.id, style);
+        }
+        styles.remove(&StyleId(3));
+        let mut document = Document::empty("ST1", styles);
+        for id in [1, 2, 4, 5] {
+            document.push_paragraph("para", StyleId(id));
+        }
+        document.set_style_sheet(Some(amipro_document::StyleSheetLink {
+            name: "sheet.sty".into(),
+            layout_from_sheet: true,
+        }));
+        document.validate().unwrap();
+        let mut app = test_app(
+            document,
+            DocumentLocation::LegacySource(directory.join("ST1.SAM")),
+        );
+        send_message(&mut app, Message::Command(CommandId::StyleManagement));
+        let state = app.style_management.clone().unwrap();
+        assert!(state.sheet.is_some(), "found beside the document, any case");
+        assert!(cosmic::Application::dialog(&app).is_some());
+        let origin = |app: &AmiProApp, id: u64| app.document.styles()[&StyleId(id)].origin;
+        // Revert: the changed Title is the sheet's again.
+        send_message(
+            &mut app,
+            Message::StyleManagement(ManagementAction::Select(StyleId(2))),
+        );
+        send_message(&mut app, Message::StyleManagement(ManagementAction::Revert));
+        assert_eq!(origin(&app, 2), StyleOrigin::Sheet, "{}", app.status);
+        assert_eq!(app.document.styles()[&StyleId(2)].font_size_points, 24.0);
+        // Remove: Mine is defined nowhere and formats as Body Text.
+        send_message(
+            &mut app,
+            Message::StyleManagement(ManagementAction::Select(StyleId(4))),
+        );
+        send_message(&mut app, Message::StyleManagement(ManagementAction::Remove));
+        assert_eq!(origin(&app, 4), StyleOrigin::Missing);
+        // << Move <<: Bullet is stored in the document.
+        send_message(
+            &mut app,
+            Message::StyleManagement(ManagementAction::Select(StyleId(5))),
+        );
+        send_message(
+            &mut app,
+            Message::StyleManagement(ManagementAction::MoveToDocument),
+        );
+        assert_eq!(origin(&app, 5), StyleOrigin::Document);
+        // Each was one undo step.
+        send_message(&mut app, Message::Command(CommandId::Undo));
+        send_message(&mut app, Message::Command(CommandId::Undo));
+        assert_eq!(origin(&app, 4), StyleOrigin::Document);
+        send_message(&mut app, Message::StyleManagement(ManagementAction::Close));
+        assert_eq!(app.style_management, None);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn use_another_style_sheet_lists_sheets_by_description_and_applies_one_st1b() {
+        use style_dialogs::UseSheetAction;
+        let directory = scratch_directory("use-sheet");
+        write_sheet(&directory.join("A.STY"), "Arial", "Title", "Zulu sheet");
+        write_sheet(
+            &directory.join("B.STY"),
+            "Courier New",
+            "Heading",
+            "Alpha sheet",
+        );
+        std::fs::write(directory.join("NOTES.TXT"), b"not a sheet").unwrap();
+        // A document made from a style sheet: its styles are the sheet's.
+        let mut document = Document::default();
+        for style in document.styles_mut().values_mut() {
+            style.origin = amipro_document::StyleOrigin::Sheet;
+        }
+        document.set_style_sheet(Some(amipro_document::StyleSheetLink {
+            name: "OLD.STY".into(),
+            layout_from_sheet: true,
+        }));
+        let mut app = test_app(document, DocumentLocation::Untitled);
+        app.preferences.style_folders = vec![directory.clone()];
+        send_message(&mut app, Message::Command(CommandId::UseAnotherStyleSheet));
+        let state = app.use_sheet.clone().unwrap();
+        assert_eq!(state.sheets.len(), 2);
+        assert!(
+            state
+                .sheets
+                .iter()
+                .any(|(_, description)| description == "Alpha sheet")
+        );
+        assert!(cosmic::Application::dialog(&app).is_some());
+        let b = state
+            .sheets
+            .iter()
+            .position(|(path, _)| path.ends_with("B.STY"))
+            .unwrap();
+        send_message(&mut app, Message::UseStyleSheet(UseSheetAction::Select(b)));
+        send_message(&mut app, Message::UseStyleSheet(UseSheetAction::Apply));
+        assert_eq!(app.use_sheet, None);
+        assert_eq!(
+            app.document.style_sheet().map(|link| link.name.as_str()),
+            Some("B.STY")
+        );
+        let body = app
+            .document
+            .styles()
+            .values()
+            .find(|style| style.name == "Body Text")
+            .unwrap();
+        assert_eq!(body.font_family, "Courier New");
+        send_message(&mut app, Message::Command(CommandId::Undo));
+        assert_eq!(
+            app.document.style_sheet().map(|link| link.name.as_str()),
+            Some("OLD.STY")
+        );
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn styles_panel_rows_apply_create_rename_and_remove_styles() {
+        use amipro_document::StyleOrigin;
+        let mut document = Document::with_paragraphs([("One", StyleId(1)), ("Two", StyleId(1))]);
+        document.styles_mut().get_mut(&StyleId(2)).unwrap().origin = StyleOrigin::Document;
+        let mut app = test_app(document, DocumentLocation::Untitled);
+        let name = |app: &AmiProApp, id: u64| app.document.styles()[&StyleId(id)].name.clone();
+        // As the panel's right-click menu does: the right press marks the
+        // row, then the entry acts on it.
+        let row = |app: &mut AmiProApp, id: u64, action| {
+            send_message(app, Message::StyleRowContext(Some(StyleId(id))));
+            send_message(app, Message::StyleRowMenu(action));
+            assert_eq!(app.rail.context_style, None);
+        };
+        // Apply: the caret paragraph takes the style.
+        row(&mut app, 2, StyleRowAction::Apply);
+        assert_eq!(app.document.paragraphs()[0].style, StyleId(2));
+        // Create Style Based on This: the dialog starts from the row's style.
+        row(&mut app, 3, StyleRowAction::CreateBasedOn);
+        assert_eq!(app.create_style.as_ref().unwrap().base(), Some(StyleId(3)));
+        send_message(
+            &mut app,
+            Message::CreateStyle(style_dialogs::CreateAction::Cancel),
+        );
+        // Rename: the dialog refuses a taken name, then renames.
+        let taken = name(&app, 1);
+        row(&mut app, 2, StyleRowAction::Rename);
+        send_message(&mut app, Message::RenameStyle(RenameAction::Name(taken)));
+        send_message(&mut app, Message::RenameStyle(RenameAction::Rename));
+        assert!(app.rename_style.is_some(), "a taken name is refused");
+        send_message(
+            &mut app,
+            Message::RenameStyle(RenameAction::Name("Renamed".into())),
+        );
+        assert!(cosmic::Application::dialog(&app).is_some());
+        send_message(&mut app, Message::RenameStyle(RenameAction::Rename));
+        assert_eq!(app.rename_style, None);
+        assert_eq!(name(&app, 2), "Renamed");
+        // Remove: a document style is defined nowhere and formats as Body
+        // Text; undo brings it back.
+        row(&mut app, 2, StyleRowAction::Remove);
+        assert_eq!(
+            app.document.styles()[&StyleId(2)].origin,
+            StyleOrigin::Missing
+        );
+        send_message(&mut app, Message::Command(CommandId::Undo));
+        assert_eq!(
+            app.document.styles()[&StyleId(2)].origin,
+            StyleOrigin::Document
+        );
+        // The panel marks the document style with Ami Pro's bullet.
+        assert_eq!(
+            style_dialogs::listed_name(&app.document.styles()[&StyleId(2)]),
+            "• Renamed"
+        );
+        let _ = cosmic::Application::view(&app);
+    }
+
+    #[test]
+    fn save_as_a_style_sheet_detaches_an_untitled_document_ss2() {
+        let directory =
+            std::env::temp_dir().join(format!("amipro-save-sheet-untitled-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir(&directory).unwrap();
+        let mut app = test_app(Document::default(), DocumentLocation::Untitled);
+        send_message(&mut app, Message::Command(CommandId::SaveAsStyleSheet));
+        send_message(&mut app, Message::SaveSheet(SaveSheetAction::Cancel));
+        assert_eq!(app.save_sheet, None);
+        let session_id = app.id;
+        send_message(
+            &mut app,
+            Message::SheetDialogFinished {
+                contents: false,
+                session_id,
+                description: String::new(),
+                result: FileDialogResult::Selected(directory.join("NEW.sty")),
+            },
+        );
+        assert!(directory.join("NEW.sty").exists());
+        assert_eq!(app.document.style_sheet(), None);
+        assert!(
+            app.document
+                .styles()
+                .values()
+                .all(|style| style.origin == amipro_document::StyleOrigin::Document)
+        );
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_styles_filter_keeps_matching_names_in_order() {
+        let document = Document::with_paragraphs([("One", StyleId(1)), ("Two", StyleId(2))]);
+        let names = |filter: &str| -> Vec<String> {
+            filtered_styles(&document, filter)
+                .into_iter()
+                .map(|style| style.name.clone())
+                .collect()
+        };
+        let all = names("");
+        assert!(all.len() >= 2);
+        assert_eq!(names("  "), all);
+        let heading: Vec<String> = all
+            .iter()
+            .filter(|name| name.to_lowercase().contains("head"))
+            .cloned()
+            .collect();
+        assert_eq!(names("HEAD"), heading);
+        assert!(names("no such style").is_empty());
+    }
+}

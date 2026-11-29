@@ -752,3 +752,59 @@ mod tests {
         assert_eq!(options_from("", "", false), ImportOptions::default());
     }
 }
+
+/// Tests of the running app that exercise this module.
+#[cfg(test)]
+mod app_tests {
+    use crate::test_support::*;
+    use crate::*;
+
+    /// Runs `message` and the app messages its tasks publish, as the
+    /// runtime does (no portal is reached).
+    fn run_messages(app: &mut AmiProApp, message: Message) {
+        let mut messages = vec![message];
+        while let Some(message) = messages.pop() {
+            let task = cosmic::Application::update(app, message);
+            let Some(mut stream) = cosmic::iced::runtime::task::into_stream(task) else {
+                continue;
+            };
+            while let Some(action) = cosmic::iced::futures::executor::block_on(
+                cosmic::iced::futures::StreamExt::next(&mut stream),
+            ) {
+                if let cosmic::iced::runtime::Action::Output(cosmic::Action::App(message)) = action
+                {
+                    messages.push(message);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn both_builds_open_other_programs_documents() {
+        // `UI_SPEC.md` §31: the text-editor build reads the same formats
+        // through the same Import Options.
+        let folder = scratch_directory("import-open");
+        let path = folder.join("Letter.rtf");
+        std::fs::write(
+            &path,
+            br"{\rtf1\ansi{\stylesheet{\s0 Normal;}}{\s0 Dear reader,\par}{\s0 Yours\par}}",
+        )
+        .unwrap();
+        let mut app = test_app(new_document(), DocumentLocation::Untitled);
+        run_messages(
+            &mut app,
+            Message::OpenDialogFinished(FileDialogResult::Selected(path.clone())),
+        );
+        assert!(app.import_dialog.is_some());
+        assert!(cosmic::Application::dialog(&app).is_some());
+        run_messages(
+            &mut app,
+            Message::ImportOptions(import::OptionsAction::Open),
+        );
+        assert_eq!(app.sessions.len(), 2, "{}", app.status);
+        assert_eq!(app.location, DocumentLocation::LegacySource(path));
+        assert_eq!(app.document.plain_text(), "Dear reader,\nYours");
+        assert_eq!(app.editor.text().trim_end(), "Dear reader,\nYours");
+        let _ = std::fs::remove_dir_all(folder);
+    }
+}

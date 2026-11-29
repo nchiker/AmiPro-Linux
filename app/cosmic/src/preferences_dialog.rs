@@ -196,6 +196,7 @@ pub enum PreferencesAction {
     /// The measurement unit.
     Unit(Unit),
     /// A new document's language, by its place in Ami Pro's list.
+    #[cfg_attr(not(feature = "page-surface"), allow(dead_code))]
     DefaultLanguage(usize),
     Page(Page),
     /// Typed undo levels; a number in [`UNDO_LEVELS`] applies at once.
@@ -235,6 +236,7 @@ pub enum PreferencesAction {
 }
 
 /// What the pages show, read from the preferences.
+#[cfg_attr(not(feature = "page-surface"), allow(dead_code))]
 pub struct Shown<'a> {
     pub paper: u8,
     pub unit: Unit,
@@ -1217,5 +1219,341 @@ mod tests {
             1
         );
         assert_eq!(recent_label(0, &recent[0]), "1 5.SAM");
+    }
+}
+
+/// Tests of the running app that exercise this module.
+#[cfg(test)]
+mod app_tests {
+    use crate::test_support::*;
+    use crate::*;
+
+    /// View › Show ▸ Table row/column headings (TD.7, TN9): off at first,
+    /// toggled from the menu or the View preferences, kept for the next
+    /// start; its check mark follows.
+    #[cfg(feature = "page-surface")]
+    #[test]
+    fn the_table_headings_preference_is_kept_for_the_next_start_td7() {
+        use preferences_dialog::{PreferencesAction as A, ViewSetting};
+        let directory =
+            std::env::temp_dir().join(format!("amipro-headings-settings-{}", std::process::id()));
+        let config = || {
+            cosmic::cosmic_config::Config::with_custom_path(
+                APP_ID,
+                SETTINGS_VERSION,
+                directory.clone(),
+            )
+            .unwrap()
+        };
+        let mut app = test_app(Document::default(), DocumentLocation::Untitled);
+        let (settings, preferences, _) = Settings::load(config());
+        assert!(!preferences.table_addresses, "off by default");
+        app.settings = Some(settings);
+        assert_eq!(menu_check(&app, CommandId::TableAddresses), Some(false));
+        send_message(&mut app, Message::Command(CommandId::TableAddresses));
+        assert!(app.preferences.table_addresses);
+        assert_eq!(menu_check(&app, CommandId::TableAddresses), Some(true));
+        let (_, preferences, _) = Settings::load(config());
+        assert!(preferences.table_addresses, "kept for the next start");
+        // The View preferences switch the same setting.
+        send_message(&mut app, Message::Command(CommandId::Preferences));
+        send_message(
+            &mut app,
+            Message::Preferences(A::View(ViewSetting::TableAddresses, false)),
+        );
+        assert!(!app.preferences.table_addresses);
+        let (_, preferences, _) = Settings::load(config());
+        assert!(!preferences.table_addresses);
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    /// Preferences › View › Open documents at (Ami Pro's `initview`): every
+    /// tab opens at the Custom zoom by default (the first window's, a new
+    /// document's, an opened one's), a zoom picked for one tab stays with
+    /// it, View › Custom Zoom applies the percentage, and the choice and
+    /// the percentage outlive the session (user, 2026-11-25: documents
+    /// did not open at the Custom zoom set in Preferences).
+    #[cfg(feature = "page-surface")]
+    #[test]
+    fn documents_open_at_the_preferences_zoom_and_keep_their_own() {
+        use preferences_dialog::{OpenZoom, PreferencesAction};
+        let directory =
+            std::env::temp_dir().join(format!("amipro-open-zoom-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        let config = || {
+            cosmic::cosmic_config::Config::with_custom_path(
+                APP_ID,
+                SETTINGS_VERSION,
+                directory.join("config"),
+            )
+            .unwrap()
+        };
+        let (settings, preferences, _) = Settings::load(config());
+        assert_eq!(
+            preferences.open_zoom,
+            OpenZoom::Custom,
+            "Ami Pro's factory view"
+        );
+        let mut app = test_app(
+            Document::from_plain_text("One.\nTwo."),
+            DocumentLocation::Untitled,
+        );
+        app.settings = Some(settings);
+        app.preferences = preferences;
+        // The first tab opens at the Custom zoom.
+        send_message(&mut app, Message::Repaint);
+        assert_eq!(app.zoom, Zoom::Percent(91));
+        // Set in Preferences: 120%.
+        send_message(&mut app, Message::Command(CommandId::Preferences));
+        send_message(
+            &mut app,
+            Message::Preferences(PreferencesAction::CustomZoom("120".into())),
+        );
+        send_message(&mut app, Message::Preferences(PreferencesAction::Close));
+        // The open tab keeps the zoom it opened at; a new document opens at
+        // 120%.
+        assert_eq!(app.zoom, Zoom::Percent(91));
+        send_message(&mut app, Message::Command(CommandId::NewDocument));
+        assert_eq!(app.sessions.len(), 2);
+        assert_eq!(app.active_session, 1);
+        assert_eq!(app.zoom, Zoom::Percent(120));
+        // A zoom picked for this tab stays with it.
+        send_message(&mut app, Message::Command(CommandId::Enlarged));
+        assert_eq!(app.zoom, Zoom::Percent(200));
+        // An opened document opens at the preference too.
+        let path = directory.join("opened.amipro");
+        Document::from_plain_text("Opened.")
+            .save_native(&path)
+            .unwrap();
+        send_message(&mut app, Message::OpenPaths(vec![path]));
+        assert_eq!(app.sessions.len(), 3);
+        assert_eq!(app.active_session, 2);
+        assert_eq!(app.zoom, Zoom::Percent(120));
+        // The other tabs kept theirs.
+        assert_eq!(app.sessions[0].zoom, Zoom::Percent(91));
+        assert_eq!(app.sessions[1].zoom, Zoom::Percent(200));
+        // View › Custom Zoom applies the percentage.
+        send_message(&mut app, Message::Command(CommandId::ActualSize));
+        send_message(&mut app, Message::Command(CommandId::CustomZoom));
+        assert_eq!(app.zoom, Zoom::Percent(120));
+        // Page width for new documents.
+        send_message(&mut app, Message::Command(CommandId::Preferences));
+        send_message(
+            &mut app,
+            Message::Preferences(PreferencesAction::OpenZoom(OpenZoom::PageWidth)),
+        );
+        send_message(&mut app, Message::Preferences(PreferencesAction::Close));
+        send_message(&mut app, Message::Command(CommandId::NewDocument));
+        assert_eq!(app.zoom, Zoom::FitWidth);
+        // Kept for the next start.
+        let (_, preferences, _) = Settings::load(config());
+        assert_eq!(preferences.open_zoom, OpenZoom::PageWidth);
+        assert_eq!(preferences.custom_zoom, 120);
+        let mut restarted = test_app(
+            Document::from_plain_text("Again."),
+            DocumentLocation::Untitled,
+        );
+        restarted.preferences = preferences;
+        restarted.preferences.open_zoom = OpenZoom::Custom;
+        send_message(&mut restarted, Message::Repaint);
+        assert_eq!(restarted.zoom, Zoom::Percent(120));
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    /// The last frame made and the default for new frames outlive the
+    /// session, as Ami Pro keeps them in AMIPRO.INI (`frmcrt`, `FrDefs`;
+    /// decisions F1, F2).
+    #[cfg(feature = "page-surface")]
+    #[test]
+    fn the_last_frame_and_the_frame_default_are_saved_for_the_next_start() {
+        use amipro_editing::frame_creation::{FrameDefaults, FrameGeometry};
+        let directory =
+            std::env::temp_dir().join(format!("amipro-frame-settings-{}", std::process::id()));
+        let config = || {
+            cosmic::cosmic_config::Config::with_custom_path(
+                APP_ID,
+                SETTINGS_VERSION,
+                directory.clone(),
+            )
+            .unwrap()
+        };
+        let mut app = test_app(
+            Document::from_plain_text("One.\nTwo."),
+            DocumentLocation::Untitled,
+        );
+        let (settings, preferences, _) = Settings::load(config());
+        assert_eq!(preferences.last_frame, None);
+        assert_eq!(preferences.frame_defaults, FrameDefaults::AMI_PRO);
+        app.settings = Some(settings);
+        send_message(&mut app, Message::Command(CommandId::Frame));
+        send_message(
+            &mut app,
+            Message::CreateFrame(page_dialogs::CreateFrameAction::Create),
+        );
+        let frame = *app.document.frame_stack().last().unwrap();
+        let mut style = app.document.frame(frame).unwrap().style.clone();
+        style.opaque = false;
+        style.corners = 40;
+        assert!(
+            app.execute_page_command(&amipro_editing::Command::SetFrameStyle {
+                frame,
+                style: style.clone(),
+            })
+        );
+        send_message(&mut app, Message::NewFrameDefault(NewFrameDefault::Make));
+        let (_, preferences, _) = Settings::load(config());
+        assert_eq!(preferences.last_frame, Some(FrameGeometry::FIRST));
+        assert_eq!(
+            preferences.frame_defaults,
+            FrameDefaults::from_style(&style)
+        );
+        send_message(&mut app, Message::NewFrameDefault(NewFrameDefault::Restore));
+        let (_, preferences, _) = Settings::load(config());
+        assert_eq!(preferences.frame_defaults, FrameDefaults::AMI_PRO);
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    /// Insert › Bullet…'s last bullet in the settings (decision B4).
+    #[cfg(feature = "page-surface")]
+    #[test]
+    fn the_last_bullet_is_saved_for_the_next_start() {
+        let directory =
+            std::env::temp_dir().join(format!("amipro-bullet-settings-{}", std::process::id()));
+        let config = || {
+            cosmic::cosmic_config::Config::with_custom_path(
+                APP_ID,
+                SETTINGS_VERSION,
+                directory.clone(),
+            )
+            .unwrap()
+        };
+        let mut app = test_app(
+            Document::from_plain_text("One.\nTwo."),
+            DocumentLocation::Untitled,
+        );
+        let (settings, preferences, _) = Settings::load(config());
+        assert_eq!(preferences.last_bullet, None);
+        app.settings = Some(settings);
+        send_message(&mut app, Message::Command(CommandId::InsertBullet));
+        send_message(
+            &mut app,
+            Message::InsertBullet(page_dialogs::BulletAction::Choose(14)),
+        );
+        send_message(
+            &mut app,
+            Message::InsertBullet(page_dialogs::BulletAction::Insert),
+        );
+        let (_, preferences, _) = Settings::load(config());
+        assert_eq!(preferences.last_bullet, Some('\u{D}'));
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    /// Tools › Preferences… (CM6): every value set in the dialog is kept for
+    /// the next start, in a scratch configuration.
+    #[test]
+    fn preferences_set_in_the_dialog_are_saved_for_the_next_start() {
+        use preferences_dialog::{Page, PreferencesAction as A, ViewSetting};
+        let directory =
+            std::env::temp_dir().join(format!("amipro-preferences-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        let config = || {
+            cosmic::cosmic_config::Config::with_custom_path(
+                APP_ID,
+                SETTINGS_VERSION,
+                directory.clone(),
+            )
+            .unwrap()
+        };
+        let mut app = test_app(
+            Document::from_plain_text("One."),
+            DocumentLocation::Untitled,
+        );
+        let (settings, preferences, _) = Settings::load(config());
+        assert_eq!(preferences, Preferences::default());
+        app.settings = Some(settings);
+        send_message(&mut app, Message::Command(CommandId::Preferences));
+        assert!(cosmic::Application::dialog(&app).is_some());
+        let folder = directory.join("sheets");
+        for action in [
+            A::UndoLevels("25".into()),
+            A::RecentFiles("2".into()),
+            A::KeepBackup(false),
+            A::SaveFormat(SaveFormat::Markdown),
+            A::Page(Page::Folders),
+            A::FolderChosen(Some(folder.clone())),
+            A::FolderChosen(Some(folder.clone())),
+            A::DocumentsChosen(Some(folder.clone())),
+            A::Page(Page::View),
+            A::View(ViewSetting::Toolbar, false),
+        ] {
+            send_message(&mut app, Message::Preferences(action));
+        }
+        // A number outside its range is kept as typed but not applied.
+        send_message(&mut app, Message::Preferences(A::UndoLevels("0".into())));
+        assert_eq!(app.preferences_dialog.as_ref().unwrap().undo_levels, "0");
+        assert_eq!(app.history.limit(), 25);
+        let (_, saved, _) = Settings::load(config());
+        assert_eq!(saved.undo_levels, 25);
+        assert_eq!(saved.recent_count, 2);
+        assert!(!saved.keep_backup);
+        assert_eq!(saved.save_format, SaveFormat::Markdown);
+        assert_eq!(Preferences::default().save_format, SaveFormat::Sam);
+        assert_eq!(
+            app.location
+                .suggested_file_name(&app.document, app.preferences.save_format),
+            "untitled.md"
+        );
+        assert_eq!(saved.style_folders, vec![folder.clone()]);
+        assert_eq!(saved.documents_folder, Some(folder.clone()));
+        assert!(!saved.toolbar_visible);
+        // A chooser that was cancelled keeps the folder; Clear unsets it.
+        send_message(&mut app, Message::Preferences(A::DocumentsChosen(None)));
+        assert_eq!(app.preferences.documents_folder, Some(folder.clone()));
+        // A folder that no longer exists is kept but unused.
+        assert_eq!(app.start_folder(), None);
+        send_message(&mut app, Message::Preferences(A::ClearDocuments));
+        let (_, saved, _) = Settings::load(config());
+        assert_eq!(saved.documents_folder, None);
+        send_message(&mut app, Message::Preferences(A::RemoveFolder(0)));
+        send_message(&mut app, Message::Preferences(A::Close));
+        assert!(app.preferences_dialog.is_none());
+        let (_, saved, _) = Settings::load(config());
+        assert!(saved.style_folders.is_empty());
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    /// Recent colours in the settings (`UI_SPEC.md` §23, C4): a colour
+    /// chosen in one session is offered in the next.
+    #[cfg(feature = "page-surface")]
+    #[test]
+    fn recent_colours_are_saved_for_the_next_start() {
+        use colour_control::{ColourAction, Target};
+        let directory =
+            std::env::temp_dir().join(format!("amipro-colour-settings-{}", std::process::id()));
+        let config = || {
+            cosmic::cosmic_config::Config::with_custom_path(
+                APP_ID,
+                SETTINGS_VERSION,
+                directory.clone(),
+            )
+            .unwrap()
+        };
+        let mut app = test_app(
+            Document::from_plain_text("One.\nTwo."),
+            DocumentLocation::Untitled,
+        );
+        let (settings, preferences, _) = Settings::load(config());
+        assert!(preferences.recent_colours.is_empty());
+        app.settings = Some(settings);
+        send_message(&mut app, Message::Command(CommandId::ModifyCurrentStyle));
+        send_message(
+            &mut app,
+            Message::Colour(ColourAction::Toggle(Target::StyleText, 0)),
+        );
+        send_message(&mut app, Message::Colour(ColourAction::Choose(0x0099_6633)));
+        let (_, preferences, _) = Settings::load(config());
+        assert_eq!(preferences.recent_colours, [0x0099_6633]);
+        std::fs::remove_dir_all(&directory).unwrap();
     }
 }

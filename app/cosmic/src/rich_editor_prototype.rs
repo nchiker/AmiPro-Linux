@@ -1583,7 +1583,7 @@ mod tests {
     /// events from the surface into semantic edits beside the objects.
     #[test]
     fn surface_events_edit_beside_inline_objects_and_keep_them_intact() {
-        let original = crate::object_fixture_document();
+        let original = crate::test_support::object_fixture_document();
         let line_start = "Intro é\n".len();
         let mut editor = Editor::new(original.clone());
         let mut selection = Selection::caret(line_start + 8);
@@ -2900,5 +2900,788 @@ mod tests {
                 .iter()
                 .any(|span| span.display.size == Some(cosmic::iced::Pixels(8.0 * 96.0 / 72.0)))
         );
+    }
+}
+
+/// Tests of the running app that exercise this module.
+#[cfg(all(test, feature = "rich-editor-prototype"))]
+mod app_tests {
+    use std::hint::black_box;
+    use std::time::{Duration, Instant};
+
+    use crate::test_support::*;
+    use crate::*;
+
+    #[test]
+    #[cfg(feature = "rich-editor-prototype")]
+    fn document_session_layout_generation_tracks_edits_styles_undo_and_redo_not_view_state() {
+        let original = Document::default();
+        let mut session = DocumentSession::new(
+            7,
+            original.clone(),
+            DocumentLocation::Untitled,
+            "Ready".into(),
+        );
+        assert_eq!(session.rich_layout_generation, 0);
+
+        session.prototype_selection = PrototypeSelection::caret(0);
+        session.scroll_offset =
+            cosmic::iced::widget::scrollable::AbsoluteOffset { x: 0.0, y: 80.0 };
+        assert_eq!(session.rich_layout_generation, 0);
+
+        session.document.paragraph_mut(0).text = "edited".into();
+        let edited = session.document.clone();
+        session.refresh_rich_layout();
+        assert_eq!(session.rich_layout_generation, 1);
+
+        session.document.paragraph_mut(0).style = StyleId(2);
+        session.refresh_rich_layout();
+        assert_eq!(session.rich_layout_generation, 2);
+
+        session.document = original;
+        session.refresh_rich_layout();
+        assert_eq!(session.rich_layout_generation, 3, "undo replacement");
+
+        session.document = edited;
+        session.refresh_rich_layout();
+        assert_eq!(session.rich_layout_generation, 4, "redo replacement");
+    }
+
+    /// The same checks through the rich prototype's message path.
+    #[cfg(feature = "rich-editor-prototype")]
+    #[test]
+    fn prototype_keeps_inline_objects_intact() {
+        let original = object_fixture_document();
+        let mut app = test_app(original.clone(), DocumentLocation::Untitled);
+        let act = |app: &mut AmiProApp, selection: Option<PrototypeSelection>, action| {
+            if let Some(selection) = selection {
+                app.prototype_selection = selection;
+            }
+            drop(cosmic::Application::update(app, Message::Prototype(action)));
+        };
+        let line_start = "Intro é\n".len();
+
+        act(
+            &mut app,
+            Some(PrototypeSelection {
+                anchor: line_start,
+                focus: line_start + 4,
+            }),
+            PrototypeAction::Delete,
+        );
+        assert_editor_matches_model(&app);
+        assert_eq!(object_counts(&app.document), (1, 2));
+        act(&mut app, None, PrototypeAction::Undo);
+        assert_eq!(app.document, original);
+        assert_editor_matches_model(&app);
+
+        act(
+            &mut app,
+            Some(PrototypeSelection::caret(line_start + 8)),
+            PrototypeAction::Insert("x".into()),
+        );
+        assert_eq!(app.document.paragraphs()[1].text, "a\u{FFFC}b\u{FFFC}xc 🙂");
+        assert_eq!(
+            app.prototype_selection,
+            PrototypeSelection::caret(line_start + 9)
+        );
+        act(&mut app, None, PrototypeAction::Backspace);
+        act(&mut app, None, PrototypeAction::Backspace);
+        assert_editor_matches_model(&app);
+        assert_eq!(app.document.paragraphs()[1].text, "a\u{FFFC}bc 🙂");
+        assert_eq!(object_counts(&app.document), (1, 1));
+        assert_eq!(
+            app.prototype_selection,
+            PrototypeSelection::caret(line_start + 5)
+        );
+
+        act(
+            &mut app,
+            Some(PrototypeSelection::caret(0)),
+            PrototypeAction::Insert("\u{FFFC}🙂".into()),
+        );
+        assert_editor_matches_model(&app);
+        assert!(app.document.paragraphs()[0].text.starts_with("\u{FFFD}🙂"));
+        assert_eq!(object_counts(&app.document), (1, 1));
+    }
+
+    #[cfg(feature = "rich-editor-prototype")]
+    #[test]
+    fn prototype_single_deletes_leave_frame_anchors() {
+        let (original, frame) = anchored_frame_document();
+        let mut app = test_app(original.clone(), DocumentLocation::Untitled);
+        let line_start = "Lead é 🙂\n".len();
+        let after_anchor = line_start + "Anchor\u{FFFC}".len();
+        for (caret, action) in [
+            (after_anchor, PrototypeAction::Backspace),
+            (line_start + "Anchor".len(), PrototypeAction::Delete),
+        ] {
+            app.prototype_selection = PrototypeSelection::caret(caret);
+            drop(cosmic::Application::update(
+                &mut app,
+                Message::Prototype(action),
+            ));
+            assert_eq!(app.document, original);
+            assert_editor_matches_model(&app);
+        }
+        app.prototype_selection = PrototypeSelection {
+            anchor: line_start + 3,
+            focus: after_anchor + 1,
+        };
+        drop(cosmic::Application::update(
+            &mut app,
+            Message::Prototype(PrototypeAction::Delete),
+        ));
+        assert!(app.document.frame(frame).is_none());
+        assert_editor_matches_model(&app);
+        drop(cosmic::Application::update(
+            &mut app,
+            Message::Prototype(PrototypeAction::Undo),
+        ));
+        assert_eq!(app.document, original);
+    }
+
+    #[cfg(feature = "rich-editor-prototype")]
+    #[test]
+    fn rich_selection_keeps_toolbar_cursor_and_cross_paragraph_anchor_synchronized() {
+        let document = Document::from_plain_text("first\nsecond");
+
+        let cursor = prototype_text_cursor(
+            &document,
+            PrototypeSelection {
+                anchor: 2,
+                focus: 9,
+            },
+        )
+        .unwrap();
+
+        assert_eq!(cursor.position.line, 1);
+        assert_eq!(cursor.position.column, 3);
+        assert_eq!(
+            cursor.selection,
+            Some(text_editor::Position { line: 0, column: 2 })
+        );
+        assert_eq!(
+            prototype_selection_from_text_cursor(&document, cursor),
+            Some(PrototypeSelection {
+                anchor: 2,
+                focus: 9
+            })
+        );
+    }
+
+    #[cfg(feature = "rich-editor-prototype")]
+    #[test]
+    fn prototype_edits_incrementally_synchronize_fallback_content_and_history() {
+        let document = Document::from_plain_text(
+            &(0..320)
+                .map(|index| format!("paragraph {index:03} cafe 🙂 with retained text"))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        );
+        let session = DocumentSession::new(1, document, DocumentLocation::Untitled, "Ready".into());
+        let mut app = AmiProApp {
+            core: cosmic::Core::default(),
+            #[cfg(feature = "page-surface")]
+            shift: false,
+            #[cfg(feature = "page-surface")]
+            control: false,
+            #[cfg(feature = "page-surface")]
+            last_find: None,
+            #[cfg(feature = "page-surface")]
+            spelling: spelling::Spelling::default(),
+            #[cfg(feature = "page-surface")]
+            field_variables: std::collections::BTreeMap::new(),
+            sessions: vec![session],
+            tab_model: segmented_button::SingleSelectModel::default(),
+            active_session: 0,
+            next_session_id: 2,
+            pending_close: None,
+            import_dialog: None,
+            close_after_save: None,
+            styles_visible: false,
+            rail: RailState::default(),
+            workspace: WorkspaceState::default(),
+            preferences: Preferences::default(),
+            settings: None,
+            #[cfg(feature = "page-surface")]
+            updates: updates_panel::UpdatesState::default(),
+            #[cfg(feature = "page-surface")]
+            help: help_panel::HelpState::default(),
+            #[cfg(feature = "page-surface")]
+            update_backend: Arc::new(updates::OfflineBackend),
+            #[cfg(feature = "page-surface")]
+            recovery: recovery_panel::RecoveryState::default(),
+            toolbar_editor: None,
+            preferences_dialog: None,
+            new_document_dialog: None,
+            revert_pending: false,
+            password_dialog: None,
+            clean_screen: false,
+            #[cfg(feature = "page-surface")]
+            special_character: false,
+            #[cfg(feature = "page-surface")]
+            font_families: Vec::new(),
+            #[cfg(feature = "page-surface")]
+            fast_format_ask: None,
+            about: About::default(),
+            show_about: false,
+            help_drawer: None,
+            quit_requested: false,
+            clipboard_has_text: None,
+            #[cfg(feature = "page-surface")]
+            clipboard_has_image: None,
+            #[cfg(feature = "page-surface")]
+            cell_clipboard: None,
+            #[cfg(feature = "page-surface")]
+            draw_memory: None,
+            #[cfg(feature = "page-surface")]
+            draw_clipboard: None,
+            page_keyboard: 0,
+            #[cfg(feature = "page-surface")]
+            page_surface: false,
+        };
+        let middle = rich_editor_prototype::offset_for_cursor(
+            &app.document,
+            amipro_editing::Cursor {
+                paragraph: 160,
+                byte: 14,
+            },
+        )
+        .unwrap();
+        app.prototype_selection = PrototypeSelection::caret(middle);
+
+        app.update_prototype(PrototypeAction::Insert("é".into()));
+        assert_eq!(app.editor.text(), app.document.plain_text());
+        assert_eq!(app.rich_layout_generation, 1);
+
+        app.prototype_selection = PrototypeSelection {
+            anchor: middle,
+            focus: middle + "é".len(),
+        };
+        app.update_prototype(PrototypeAction::Insert("🙂".into()));
+        assert_eq!(app.editor.text(), app.document.plain_text());
+        assert_eq!(app.rich_layout_generation, 2);
+
+        app.update_prototype(PrototypeAction::Backspace);
+        assert_eq!(app.editor.text(), app.document.plain_text());
+        app.update_prototype(PrototypeAction::Undo);
+        assert_eq!(app.editor.text(), app.document.plain_text());
+        app.update_prototype(PrototypeAction::Redo);
+        assert_eq!(app.editor.text(), app.document.plain_text());
+        assert_eq!(app.document.paragraphs().len(), 320);
+
+        app.prototype_selection = PrototypeSelection::caret(middle);
+        app.update_prototype(PrototypeAction::ParagraphBreak);
+        assert_eq!(app.editor.text(), app.document.plain_text());
+        assert_eq!(app.document.paragraphs().len(), 321);
+        app.update_prototype(PrototypeAction::Undo);
+        assert_eq!(app.editor.text(), app.document.plain_text());
+        assert_eq!(app.document.paragraphs().len(), 320);
+        app.update_prototype(PrototypeAction::Redo);
+        assert_eq!(app.editor.text(), app.document.plain_text());
+        assert_eq!(app.document.paragraphs().len(), 321);
+        app.update_prototype(PrototypeAction::Backspace);
+        assert_eq!(app.editor.text(), app.document.plain_text());
+        assert_eq!(app.document.paragraphs().len(), 320);
+    }
+
+    #[cfg(feature = "rich-editor-prototype")]
+    #[test]
+    fn message_undo_redo_restore_rich_caret_before_followup_typing() {
+        let mut document = Document::default();
+        document.paragraph_mut(0).text = "abcdef".into();
+        let session = DocumentSession::new(1, document, DocumentLocation::Untitled, "Ready".into());
+        let mut app = AmiProApp {
+            core: cosmic::Core::default(),
+            #[cfg(feature = "page-surface")]
+            shift: false,
+            #[cfg(feature = "page-surface")]
+            control: false,
+            #[cfg(feature = "page-surface")]
+            last_find: None,
+            #[cfg(feature = "page-surface")]
+            spelling: spelling::Spelling::default(),
+            #[cfg(feature = "page-surface")]
+            field_variables: std::collections::BTreeMap::new(),
+            sessions: vec![session],
+            tab_model: segmented_button::SingleSelectModel::default(),
+            active_session: 0,
+            next_session_id: 2,
+            pending_close: None,
+            import_dialog: None,
+            close_after_save: None,
+            styles_visible: false,
+            rail: RailState::default(),
+            workspace: WorkspaceState::default(),
+            preferences: Preferences::default(),
+            settings: None,
+            #[cfg(feature = "page-surface")]
+            updates: updates_panel::UpdatesState::default(),
+            #[cfg(feature = "page-surface")]
+            help: help_panel::HelpState::default(),
+            #[cfg(feature = "page-surface")]
+            update_backend: Arc::new(updates::OfflineBackend),
+            #[cfg(feature = "page-surface")]
+            recovery: recovery_panel::RecoveryState::default(),
+            toolbar_editor: None,
+            preferences_dialog: None,
+            new_document_dialog: None,
+            revert_pending: false,
+            password_dialog: None,
+            clean_screen: false,
+            #[cfg(feature = "page-surface")]
+            special_character: false,
+            #[cfg(feature = "page-surface")]
+            font_families: Vec::new(),
+            #[cfg(feature = "page-surface")]
+            fast_format_ask: None,
+            about: About::default(),
+            show_about: false,
+            help_drawer: None,
+            quit_requested: false,
+            clipboard_has_text: None,
+            #[cfg(feature = "page-surface")]
+            clipboard_has_image: None,
+            #[cfg(feature = "page-surface")]
+            cell_clipboard: None,
+            #[cfg(feature = "page-surface")]
+            draw_memory: None,
+            #[cfg(feature = "page-surface")]
+            draw_clipboard: None,
+            page_keyboard: 0,
+            #[cfg(feature = "page-surface")]
+            page_surface: false,
+        };
+        app.prototype_selection = PrototypeSelection::caret(3);
+
+        drop(<AmiProApp as cosmic::Application>::update(
+            &mut app,
+            Message::Prototype(PrototypeAction::Insert("X".into())),
+        ));
+        assert_eq!(app.document.plain_text(), "abcXdef");
+        assert_eq!(app.prototype_selection, PrototypeSelection::caret(4));
+
+        drop(<AmiProApp as cosmic::Application>::update(
+            &mut app,
+            Message::Command(CommandId::Undo),
+        ));
+        assert_eq!(app.document.plain_text(), "abcdef");
+        assert_eq!(app.prototype_selection, PrototypeSelection::caret(3));
+
+        drop(<AmiProApp as cosmic::Application>::update(
+            &mut app,
+            Message::Command(CommandId::Redo),
+        ));
+        assert_eq!(app.document.plain_text(), "abcXdef");
+        assert_eq!(app.prototype_selection, PrototypeSelection::caret(4));
+
+        drop(<AmiProApp as cosmic::Application>::update(
+            &mut app,
+            Message::Command(CommandId::Undo),
+        ));
+        drop(<AmiProApp as cosmic::Application>::update(
+            &mut app,
+            Message::Prototype(PrototypeAction::Insert("Y".into())),
+        ));
+        assert_eq!(app.document.plain_text(), "abcYdef");
+        assert_eq!(app.editor.text(), app.document.plain_text());
+        assert_eq!(app.prototype_selection, PrototypeSelection::caret(4));
+    }
+
+    #[cfg(feature = "rich-editor-prototype")]
+    #[test]
+    fn prototype_fallback_tracks_semantic_newlines_and_unicode_boundaries() {
+        let mut document = Document::default();
+        document.paragraph_mut(0).text = "alpha 🙂 omega".into();
+        let session = DocumentSession::new(1, document, DocumentLocation::Untitled, "Ready".into());
+        let mut app = AmiProApp {
+            core: cosmic::Core::default(),
+            #[cfg(feature = "page-surface")]
+            shift: false,
+            #[cfg(feature = "page-surface")]
+            control: false,
+            #[cfg(feature = "page-surface")]
+            last_find: None,
+            #[cfg(feature = "page-surface")]
+            spelling: spelling::Spelling::default(),
+            #[cfg(feature = "page-surface")]
+            field_variables: std::collections::BTreeMap::new(),
+            sessions: vec![session],
+            tab_model: segmented_button::SingleSelectModel::default(),
+            active_session: 0,
+            next_session_id: 2,
+            pending_close: None,
+            import_dialog: None,
+            close_after_save: None,
+            styles_visible: false,
+            rail: RailState::default(),
+            workspace: WorkspaceState::default(),
+            preferences: Preferences::default(),
+            settings: None,
+            #[cfg(feature = "page-surface")]
+            updates: updates_panel::UpdatesState::default(),
+            #[cfg(feature = "page-surface")]
+            help: help_panel::HelpState::default(),
+            #[cfg(feature = "page-surface")]
+            update_backend: Arc::new(updates::OfflineBackend),
+            #[cfg(feature = "page-surface")]
+            recovery: recovery_panel::RecoveryState::default(),
+            toolbar_editor: None,
+            preferences_dialog: None,
+            new_document_dialog: None,
+            revert_pending: false,
+            password_dialog: None,
+            clean_screen: false,
+            #[cfg(feature = "page-surface")]
+            special_character: false,
+            #[cfg(feature = "page-surface")]
+            font_families: Vec::new(),
+            #[cfg(feature = "page-surface")]
+            fast_format_ask: None,
+            about: About::default(),
+            show_about: false,
+            help_drawer: None,
+            quit_requested: false,
+            clipboard_has_text: None,
+            #[cfg(feature = "page-surface")]
+            clipboard_has_image: None,
+            #[cfg(feature = "page-surface")]
+            cell_clipboard: None,
+            #[cfg(feature = "page-surface")]
+            draw_memory: None,
+            #[cfg(feature = "page-surface")]
+            draw_clipboard: None,
+            page_keyboard: 0,
+            #[cfg(feature = "page-surface")]
+            page_surface: false,
+        };
+        app.prototype_selection = PrototypeSelection {
+            anchor: "alpha ".len(),
+            focus: "alpha 🙂".len(),
+        };
+
+        app.update_prototype(PrototypeAction::Insert("é\r\n二\r三\n\r四".into()));
+        assert_eq!(app.document.plain_text(), "alpha é\n二\n三\n\n四 omega");
+        assert_eq!(app.editor.text(), app.document.plain_text());
+        app.update_prototype(PrototypeAction::Undo);
+        assert_eq!(app.document.plain_text(), "alpha 🙂 omega");
+        assert_eq!(app.editor.text(), app.document.plain_text());
+        app.update_prototype(PrototypeAction::Redo);
+        assert_eq!(app.document.plain_text(), "alpha é\n二\n三\n\n四 omega");
+        assert_eq!(app.editor.text(), app.document.plain_text());
+
+        let mut combining_document = Document::default();
+        combining_document.paragraph_mut(0).text = "e\u{301}x".into();
+        let session = &mut app.sessions[0];
+        let previous = session.document.clone();
+        synchronize_editor_text(&mut session.editor, &previous, &combining_document);
+        session.document = combining_document;
+        session.history.clear();
+        app.prototype_selection = PrototypeSelection::caret(0);
+        app.update_prototype(PrototypeAction::Delete);
+        assert_eq!(app.document.plain_text(), "\u{301}x");
+        assert_eq!(app.editor.text(), app.document.plain_text());
+        app.update_prototype(PrototypeAction::Undo);
+        assert_eq!(app.document.plain_text(), "e\u{301}x");
+        assert_eq!(app.editor.text(), app.document.plain_text());
+        app.update_prototype(PrototypeAction::Redo);
+        assert_eq!(app.document.plain_text(), "\u{301}x");
+        assert_eq!(app.editor.text(), app.document.plain_text());
+    }
+
+    #[cfg(feature = "rich-editor-prototype")]
+    #[test]
+    #[ignore = "manual release-mode end-to-end controller performance baseline"]
+    fn rich_editor_typing_performance_baseline() {
+        let document = performance_fixture();
+        let original = document.clone();
+        let mut document_clone = Vec::new();
+        let mut plain_text = Vec::new();
+        let mut fallback_rebuild = Vec::new();
+        let mut derived_layout_rebuild = Vec::new();
+        for _ in 0..40 {
+            document_clone.push(measure(|| {
+                black_box(document.clone());
+            }));
+            plain_text.push(measure(|| {
+                black_box(document.plain_text());
+            }));
+            let text = document.plain_text();
+            fallback_rebuild.push(measure(|| {
+                let content: text_editor::Content = text_editor::Content::with_text(&text);
+                black_box(content);
+            }));
+            derived_layout_rebuild.push(measure(|| {
+                black_box(rich_buffer::DocumentLayout::new(
+                    &document,
+                    document_text_width(&document),
+                ));
+            }));
+        }
+        let session = DocumentSession::new(1, document, DocumentLocation::Untitled, "Ready".into());
+        let mut app = AmiProApp {
+            core: cosmic::Core::default(),
+            #[cfg(feature = "page-surface")]
+            shift: false,
+            #[cfg(feature = "page-surface")]
+            control: false,
+            #[cfg(feature = "page-surface")]
+            last_find: None,
+            #[cfg(feature = "page-surface")]
+            spelling: spelling::Spelling::default(),
+            #[cfg(feature = "page-surface")]
+            field_variables: std::collections::BTreeMap::new(),
+            sessions: vec![session],
+            tab_model: segmented_button::SingleSelectModel::default(),
+            active_session: 0,
+            next_session_id: 2,
+            pending_close: None,
+            import_dialog: None,
+            close_after_save: None,
+            styles_visible: false,
+            rail: RailState::default(),
+            workspace: WorkspaceState::default(),
+            preferences: Preferences::default(),
+            settings: None,
+            #[cfg(feature = "page-surface")]
+            updates: updates_panel::UpdatesState::default(),
+            #[cfg(feature = "page-surface")]
+            help: help_panel::HelpState::default(),
+            #[cfg(feature = "page-surface")]
+            update_backend: Arc::new(updates::OfflineBackend),
+            #[cfg(feature = "page-surface")]
+            recovery: recovery_panel::RecoveryState::default(),
+            toolbar_editor: None,
+            preferences_dialog: None,
+            new_document_dialog: None,
+            revert_pending: false,
+            password_dialog: None,
+            clean_screen: false,
+            #[cfg(feature = "page-surface")]
+            special_character: false,
+            #[cfg(feature = "page-surface")]
+            font_families: Vec::new(),
+            #[cfg(feature = "page-surface")]
+            fast_format_ask: None,
+            about: About::default(),
+            show_about: false,
+            help_drawer: None,
+            quit_requested: false,
+            clipboard_has_text: None,
+            #[cfg(feature = "page-surface")]
+            clipboard_has_image: None,
+            #[cfg(feature = "page-surface")]
+            cell_clipboard: None,
+            #[cfg(feature = "page-surface")]
+            draw_memory: None,
+            #[cfg(feature = "page-surface")]
+            draw_clipboard: None,
+            page_keyboard: 0,
+            #[cfg(feature = "page-surface")]
+            page_surface: false,
+        };
+        eprintln!(
+            "typing fixture: {} semantic paragraphs, {} fallback lines",
+            app.document.paragraphs().len(),
+            app.editor.line_count()
+        );
+        let paragraph_indexes = [
+            0,
+            app.document.paragraphs().len() / 2,
+            app.document.paragraphs().len() - 1,
+        ];
+        let mut insert = Vec::new();
+        let mut delete = Vec::new();
+        let mut replace = Vec::new();
+        let mut undo = Vec::new();
+        let mut redo = Vec::new();
+
+        for _ in 0..12 {
+            for paragraph in paragraph_indexes {
+                let source = &app.document.paragraphs()[paragraph].text;
+                let mut byte = source.len() / 2;
+                while !source.is_char_boundary(byte) {
+                    byte -= 1;
+                }
+                let offset = rich_editor_prototype::offset_for_cursor(
+                    &app.document,
+                    amipro_editing::Cursor { paragraph, byte },
+                )
+                .unwrap();
+                app.prototype_selection = PrototypeSelection::caret(offset);
+                insert.push(measure(|| {
+                    app.update_prototype(PrototypeAction::Insert("x".into()))
+                }));
+                undo.push(measure(|| app.update_prototype(PrototypeAction::Undo)));
+                redo.push(measure(|| app.update_prototype(PrototypeAction::Redo)));
+                undo.push(measure(|| app.update_prototype(PrototypeAction::Undo)));
+
+                let source = &app.document.paragraphs()[paragraph].text;
+                let byte = source
+                    .char_indices()
+                    .nth(2)
+                    .map_or(source.len(), |(byte, _)| byte);
+                let offset = rich_editor_prototype::offset_for_cursor(
+                    &app.document,
+                    amipro_editing::Cursor { paragraph, byte },
+                )
+                .unwrap();
+                app.prototype_selection = PrototypeSelection::caret(offset);
+                delete.push(measure(|| app.update_prototype(PrototypeAction::Backspace)));
+                undo.push(measure(|| app.update_prototype(PrototypeAction::Undo)));
+
+                let source = &app.document.paragraphs()[paragraph].text;
+                let start = source.char_indices().nth(3).map_or(0, |(byte, _)| byte);
+                let end = start + source[start..].chars().next().unwrap().len_utf8();
+                let start = rich_editor_prototype::offset_for_cursor(
+                    &app.document,
+                    amipro_editing::Cursor {
+                        paragraph,
+                        byte: start,
+                    },
+                )
+                .unwrap();
+                let end = rich_editor_prototype::offset_for_cursor(
+                    &app.document,
+                    amipro_editing::Cursor {
+                        paragraph,
+                        byte: end,
+                    },
+                )
+                .unwrap();
+                app.prototype_selection = PrototypeSelection {
+                    anchor: start,
+                    focus: end,
+                };
+                replace.push(measure(|| {
+                    app.update_prototype(PrototypeAction::Insert("z".into()))
+                }));
+                undo.push(measure(|| app.update_prototype(PrototypeAction::Undo)));
+            }
+        }
+
+        let paragraph = paragraph_indexes[1];
+        let byte = app.document.paragraphs()[paragraph].text.len();
+        let offset = rich_editor_prototype::offset_for_cursor(
+            &app.document,
+            amipro_editing::Cursor { paragraph, byte },
+        )
+        .unwrap();
+        app.prototype_selection = PrototypeSelection::caret(offset);
+        let mut sustained = Vec::new();
+        for _ in 0..40 {
+            sustained.push(measure(|| {
+                app.update_prototype(PrototypeAction::Insert("t".into()))
+            }));
+        }
+        for _ in 0..40 {
+            undo.push(measure(|| app.update_prototype(PrototypeAction::Undo)));
+        }
+
+        assert_eq!(app.document, original);
+        assert_eq!(app.editor.text(), app.document.plain_text());
+
+        let empty_original = Document::default();
+        let empty_session = DocumentSession::new(
+            2,
+            empty_original.clone(),
+            DocumentLocation::Untitled,
+            "Ready".into(),
+        );
+        let mut empty_app = AmiProApp {
+            core: cosmic::Core::default(),
+            #[cfg(feature = "page-surface")]
+            shift: false,
+            #[cfg(feature = "page-surface")]
+            control: false,
+            #[cfg(feature = "page-surface")]
+            last_find: None,
+            #[cfg(feature = "page-surface")]
+            spelling: spelling::Spelling::default(),
+            #[cfg(feature = "page-surface")]
+            field_variables: std::collections::BTreeMap::new(),
+            sessions: vec![empty_session],
+            tab_model: segmented_button::SingleSelectModel::default(),
+            active_session: 0,
+            next_session_id: 3,
+            pending_close: None,
+            import_dialog: None,
+            close_after_save: None,
+            styles_visible: false,
+            rail: RailState::default(),
+            workspace: WorkspaceState::default(),
+            preferences: Preferences::default(),
+            settings: None,
+            #[cfg(feature = "page-surface")]
+            updates: updates_panel::UpdatesState::default(),
+            #[cfg(feature = "page-surface")]
+            help: help_panel::HelpState::default(),
+            #[cfg(feature = "page-surface")]
+            update_backend: Arc::new(updates::OfflineBackend),
+            #[cfg(feature = "page-surface")]
+            recovery: recovery_panel::RecoveryState::default(),
+            toolbar_editor: None,
+            preferences_dialog: None,
+            new_document_dialog: None,
+            revert_pending: false,
+            password_dialog: None,
+            clean_screen: false,
+            #[cfg(feature = "page-surface")]
+            special_character: false,
+            #[cfg(feature = "page-surface")]
+            font_families: Vec::new(),
+            #[cfg(feature = "page-surface")]
+            fast_format_ask: None,
+            about: About::default(),
+            show_about: false,
+            help_drawer: None,
+            quit_requested: false,
+            clipboard_has_text: None,
+            #[cfg(feature = "page-surface")]
+            clipboard_has_image: None,
+            #[cfg(feature = "page-surface")]
+            cell_clipboard: None,
+            #[cfg(feature = "page-surface")]
+            draw_memory: None,
+            #[cfg(feature = "page-surface")]
+            draw_clipboard: None,
+            page_keyboard: 0,
+            #[cfg(feature = "page-surface")]
+            page_surface: false,
+        };
+        let mut empty_typing = Vec::new();
+        for _ in 0..40 {
+            empty_typing.push(measure(|| {
+                empty_app.update_prototype(PrototypeAction::Insert("t".into()))
+            }));
+        }
+        for _ in 0..40 {
+            empty_app.update_prototype(PrototypeAction::Undo);
+        }
+        assert_eq!(empty_app.document, empty_original);
+        black_box(&app);
+        eprintln!(
+            "rich editor controller baseline: {} paragraphs; document clone {}; plain-text rebuild {}; legacy fallback rebuild {}; legacy derived-layout rebuild {}; empty-document typing {}; insert {}; delete {}; replacement {}; sustained typing {}; undo {}; redo {}",
+            app.document.paragraphs().len(),
+            latency_summary(&mut document_clone),
+            latency_summary(&mut plain_text),
+            latency_summary(&mut fallback_rebuild),
+            latency_summary(&mut derived_layout_rebuild),
+            latency_summary(&mut empty_typing),
+            latency_summary(&mut insert),
+            latency_summary(&mut delete),
+            latency_summary(&mut replace),
+            latency_summary(&mut sustained),
+            latency_summary(&mut undo),
+            latency_summary(&mut redo),
+        );
+    }
+
+    #[cfg(feature = "rich-editor-prototype")]
+    fn measure(operation: impl FnOnce()) -> Duration {
+        let started = Instant::now();
+        operation();
+        started.elapsed()
     }
 }

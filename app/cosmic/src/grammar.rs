@@ -220,13 +220,21 @@ pub fn load() -> Arc<Grammar> {
     Arc::new(Grammar::new())
 }
 
+/// Harper's checker, made once for all the tests (it takes seconds
+/// unoptimized).
+#[cfg(test)]
+pub(crate) fn test_grammar() -> Arc<Grammar> {
+    static GRAMMAR: std::sync::OnceLock<Arc<Grammar>> = std::sync::OnceLock::new();
+    GRAMMAR.get_or_init(load).clone()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn harper_finds_ami_pros_kind_of_problem_in_its_sets() {
-        let grammar = Grammar::new();
+        let grammar = test_grammar();
         // PGR1's sentences: "This are a apple." (agreement, a/an).
         let found = grammar.check(
             "This is a apple. He went to the the store.",

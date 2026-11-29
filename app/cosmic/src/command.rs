@@ -3184,3 +3184,206 @@ mod tests {
         }
     }
 }
+
+/// Tests of the running app that exercise this module.
+#[cfg(test)]
+mod app_tests {
+    use crate::test_support::*;
+    use crate::*;
+
+    fn select_first_five_bytes(app: &mut AmiProApp) {
+        app.editor.move_to(text_editor::Cursor {
+            position: text_editor::Position { line: 0, column: 5 },
+            selection: Some(text_editor::Position { line: 0, column: 0 }),
+        });
+        #[cfg(feature = "rich-editor-prototype")]
+        {
+            app.prototype_selection = PrototypeSelection {
+                anchor: 0,
+                focus: 5,
+            };
+        }
+    }
+
+    #[test]
+    fn command_enablement_tracks_selection_history_save_target_and_tabs() {
+        let mut document = Document::default();
+        document.paragraph_mut(0).text = "alpha beta".into();
+        let mut app = test_app(
+            document,
+            DocumentLocation::Native(PathBuf::from("/tmp/current.amipro")),
+        );
+
+        assert!(!app.command_enabled(CommandId::Save));
+        assert!(!app.command_enabled(CommandId::Undo));
+        assert!(!app.command_enabled(CommandId::Cut));
+        assert!(app.command_enabled(CommandId::Paste));
+        app.clipboard_has_text = Some(false);
+        assert!(!app.command_enabled(CommandId::Paste));
+        app.clipboard_has_text = Some(true);
+        assert!(app.command_enabled(CommandId::Paste));
+        assert!(app.command_enabled(CommandId::SelectAll));
+        // Find works on the page surface (`UI_SPEC.md` §27); the text
+        // editor keeps it for later.
+        assert_eq!(
+            app.command_enabled(CommandId::Find),
+            cfg!(feature = "page-surface")
+        );
+        assert!(!app.command_enabled(CommandId::NextDocument));
+
+        select_first_five_bytes(&mut app);
+        assert!(app.command_enabled(CommandId::Cut));
+        assert!(app.command_enabled(CommandId::Copy));
+        assert!(app.command_enabled(CommandId::Delete));
+        assert!(app.command_enabled(CommandId::Bold));
+
+        app.dirty = true;
+        app.push_undo();
+        app.sessions.push(DocumentSession::new(
+            2,
+            Document::default(),
+            DocumentLocation::Untitled,
+            "Second".into(),
+        ));
+        assert!(app.command_enabled(CommandId::Save));
+        assert!(app.command_enabled(CommandId::Undo));
+        assert!(app.command_enabled(CommandId::NextDocument));
+
+        app.location = DocumentLocation::LegacySource(PathBuf::from("/tmp/README31.SAM"));
+        app.dirty = false;
+        assert!(app.command_enabled(CommandId::Save));
+        assert_eq!(app.location.save_request(), SaveRequest::ChooseDestination);
+    }
+
+    #[test]
+    fn menu_and_keyboard_routes_use_the_same_command_message() {
+        assert!(matches!(
+            MenuCommand::Command(CommandId::Cut).message(),
+            Message::Command(CommandId::Cut)
+        ));
+
+        let binding = standard_editor_key_binding(text_editor::KeyPress {
+            key: keyboard::Key::Character("ч".into()),
+            modified_key: keyboard::Key::Character("ч".into()),
+            physical_key: keyboard::key::Physical::Code(keyboard::key::Code::KeyX),
+            modifiers: keyboard::Modifiers::CTRL,
+            text: None,
+            status: text_editor::Status::Focused { is_hovered: true },
+        });
+        assert!(matches!(
+            binding,
+            Some(text_editor::Binding::Custom(Message::Command(
+                CommandId::Cut
+            )))
+        ));
+    }
+
+    #[test]
+    fn forward_document_shortcut_routes_through_focused_default_editor() {
+        let binding = standard_editor_key_binding(text_editor::KeyPress {
+            key: keyboard::Key::Named(keyboard::key::Named::PageDown),
+            modified_key: keyboard::Key::Named(keyboard::key::Named::PageDown),
+            physical_key: keyboard::key::Physical::Code(keyboard::key::Code::PageDown),
+            modifiers: keyboard::Modifiers::CTRL,
+            text: None,
+            status: text_editor::Status::Focused { is_hovered: true },
+        });
+        assert!(matches!(
+            binding,
+            Some(text_editor::Binding::Custom(Message::Command(
+                CommandId::NextDocument
+            )))
+        ));
+    }
+
+    #[test]
+    fn command_dispatch_cuts_pastes_and_restores_history_in_the_active_document() {
+        let mut document = Document::default();
+        document.paragraph_mut(0).text = "alpha βeta".into();
+        let mut app = test_app(document, DocumentLocation::Untitled);
+        select_first_five_bytes(&mut app);
+
+        assert_eq!(app.selected_text().as_deref(), Some("alpha"));
+        drop(app.dispatch_command(CommandId::Cut));
+        assert_eq!(app.document.plain_text(), " βeta");
+        assert_eq!(app.history.undo_len(), 1);
+
+        drop(app.dispatch_command(CommandId::Undo));
+        assert_eq!(app.document.plain_text(), "alpha βeta");
+        drop(app.dispatch_command(CommandId::Redo));
+        assert_eq!(app.document.plain_text(), " βeta");
+
+        let session_id = app.id;
+        drop(<AmiProApp as cosmic::Application>::update(
+            &mut app,
+            Message::ClipboardRead {
+                command: CommandId::Paste,
+                session_id,
+                contents: Some("Ω".into()),
+            },
+        ));
+        assert_eq!(app.document.plain_text(), "Ω βeta");
+        assert_eq!(app.history.undo_len(), 2);
+    }
+
+    #[test]
+    fn clipboard_completion_cannot_modify_a_different_active_tab() {
+        let mut first = Document::default();
+        first.paragraph_mut(0).text = "first".into();
+        let mut second = Document::default();
+        second.paragraph_mut(0).text = "second".into();
+        let mut app = test_app(first, DocumentLocation::Untitled);
+        let first_id = app.id;
+        app.sessions.push(DocumentSession::new(
+            2,
+            second,
+            DocumentLocation::Untitled,
+            "Second".into(),
+        ));
+        app.active_session = 1;
+
+        drop(<AmiProApp as cosmic::Application>::update(
+            &mut app,
+            Message::ClipboardRead {
+                command: CommandId::Paste,
+                session_id: first_id,
+                contents: Some("wrong tab".into()),
+            },
+        ));
+
+        assert_eq!(app.sessions[0].document.plain_text(), "first");
+        assert_eq!(app.sessions[1].document.plain_text(), "second");
+        assert!(
+            app.sessions
+                .iter()
+                .all(|session| !session.history.can_undo())
+        );
+    }
+
+    #[test]
+    fn quit_and_close_commands_preserve_dirty_document_confirmation() {
+        let mut document = Document::default();
+        document.paragraph_mut(0).text = "unsaved".into();
+        let mut app = test_app(document, DocumentLocation::Untitled);
+        app.dirty = true;
+
+        drop(app.dispatch_command(CommandId::CloseDocument));
+        assert_eq!(app.pending_close, Some(0));
+        assert!(!app.quit_requested);
+        drop(<AmiProApp as cosmic::Application>::update(
+            &mut app,
+            Message::CancelClose,
+        ));
+
+        drop(app.dispatch_command(CommandId::Quit));
+        assert_eq!(app.pending_close, Some(0));
+        assert!(app.quit_requested);
+        drop(<AmiProApp as cosmic::Application>::update(
+            &mut app,
+            Message::CancelClose,
+        ));
+        assert_eq!(app.pending_close, None);
+        assert!(!app.quit_requested);
+        assert_eq!(app.document.plain_text(), "unsaved");
+    }
+}

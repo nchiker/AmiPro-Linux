@@ -17,7 +17,8 @@
 #                                 experimental editor is in no other build)
 #   app/cosmic/src/scenario_tests/<m>.rs -> `scenarios::<m>` only
 #   shared app files (main.rs, command.rs, chrome.rs, page_surface*.rs,
-#   page_layout.rs, Cargo.*, build.rs, help/)  -> full app run
+#   page_layout.rs, test_support.rs, Cargo.*, build.rs, help/)
+#                              -> full app run
 #   docs, tools, *.md                      -> nothing
 # AMIPRO_STYLES is unset (the style-sheet tests count sheets); --offline always.
 set -u
@@ -49,6 +50,7 @@ for f in $files; do
 		core_pkgs=$(add "$pkg" "$core_pkgs") ;;
 	app/cosmic/Cargo.*|app/cosmic/build.rs|app/cosmic/help/*) app_full=1 ;;
 	app/cosmic/src/main.rs|app/cosmic/src/command.rs|app/cosmic/src/chrome.rs) app_full=1 ;;
+	app/cosmic/src/test_support.rs) app_full=1 ;;
 	app/cosmic/src/page_surface*.rs|app/cosmic/src/page_layout.rs|app/cosmic/src/scenario_tests/mod.rs) app_full=1 ;;
 	app/cosmic/src/scenario_tests/*.rs)
 		m=${f##*/}; m=${m%.rs}

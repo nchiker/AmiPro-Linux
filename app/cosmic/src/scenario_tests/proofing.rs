@@ -256,7 +256,7 @@ fn the_thesaurus_looks_up_and_replaces_synonyms() {
 #[test]
 fn grammar_check_replaces_skips_and_ends_with_the_readability_statistics() {
     let mut s = spelling_scenario("proofing-grammar");
-    s.app_mut().spelling.grammar = Some(super::super::test_grammar());
+    s.app_mut().spelling.grammar = Some(crate::grammar::test_grammar());
     s.type_text("This is a apple. The cat sat on the mat.");
     s.enter();
     s.type_text("It were a good day.");
@@ -334,7 +334,7 @@ fn grammar_check_replaces_skips_and_ends_with_the_readability_statistics() {
 #[test]
 fn language_is_set_in_one_step_and_a_missing_dictionary_is_named() {
     let mut s = spelling_scenario("proofing-language");
-    s.app_mut().spelling.grammar = Some(super::super::test_grammar());
+    s.app_mut().spelling.grammar = Some(crate::grammar::test_grammar());
     s.type_text("Teh cat sat.");
     s.command_act(CommandId::Language);
     if !s.app().proofing.as_ref().unwrap().show_options {

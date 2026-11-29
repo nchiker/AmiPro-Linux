@@ -326,6 +326,9 @@ pub struct Spelling {
     /// made.
     pub grammar: Option<Arc<crate::grammar::Grammar>>,
     pub grammar_loading: bool,
+    /// The pause before the as-you-type check; none is the app's own
+    /// (`proofing_commands::IDLE`). The tests set none to wait.
+    pub pause: Option<std::time::Duration>,
 }
 
 impl Spelling {
@@ -546,6 +549,9 @@ pub(crate) mod tests {
             None,
         );
         spelling.loaded("en_US".into(), Ok(test_dictionary()));
+        // The tests' window runs every task to its end: no pause per
+        // change. One test waits the app's own pause.
+        spelling.pause = Some(std::time::Duration::ZERO);
         spelling
     }
 

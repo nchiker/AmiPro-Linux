@@ -1039,3 +1039,599 @@ mod tests {
         assert!(std::sync::Arc::ptr_eq(&count.paragraphs[0].0, &unchanged));
     }
 }
+
+/// Tests of the running app that exercise this module.
+#[cfg(test)]
+mod app_tests {
+    use crate::test_support::*;
+    use crate::*;
+    use amipro_document::{CharacterFormat, CharacterRun};
+    use cosmic::iced::advanced::layout;
+    use cosmic::iced::advanced::widget::Tree;
+
+    #[test]
+    fn native_window_title_uses_active_filename_and_exact_application_name() {
+        let mut document = Document::default();
+        document.title = "Semantic title".into();
+        document.paragraph_mut(0).text = "content".into();
+        let mut app = test_app(
+            document,
+            DocumentLocation::LegacySource(PathBuf::from("/tmp/README31.SAM")),
+        );
+
+        assert_eq!(app.window_title(), "README31.SAM — AmiPro-Linux");
+
+        app.location = DocumentLocation::Native(PathBuf::from("/tmp/Draft.amipro"));
+        assert_eq!(
+            app.window_title(),
+            "Draft.amipro — AmiPro-Linux",
+            "Save As must change the native title to the destination filename"
+        );
+    }
+
+    #[test]
+    fn window_title_tracks_new_switch_and_close_transitions() {
+        let mut app = test_app(Document::default(), DocumentLocation::Untitled);
+        assert_eq!(app.window_title(), "Untitled — AmiPro-Linux");
+
+        // The header bar shows what libcosmic's header title holds (user,
+        // 2026-10-12: the title was missing from the window).
+        let header = |app: &AmiProApp| app.core.window.header_title.clone();
+        drop(app.update_title());
+        assert_eq!(header(&app), "Untitled — AmiPro-Linux");
+
+        drop(app.dispatch_command(CommandId::NewDocument));
+        assert_eq!(app.document.title, "Untitled 2");
+        assert_eq!(app.window_title(), "Untitled 2 — AmiPro-Linux");
+        assert_eq!(header(&app), "Untitled 2 — AmiPro-Linux");
+
+        drop(app.activate_tab(0));
+        assert_eq!(app.window_title(), "Untitled — AmiPro-Linux");
+        assert_eq!(header(&app), "Untitled — AmiPro-Linux");
+
+        drop(app.close_tab(0));
+        assert_eq!(app.window_title(), "Untitled 2 — AmiPro-Linux");
+        assert_eq!(header(&app), "Untitled 2 — AmiPro-Linux");
+    }
+
+    fn root_layout(app: &AmiProApp, size: cosmic::iced::Size) -> layout::Node {
+        let renderer = cosmic::Renderer::Secondary(iced_tiny_skia::Renderer::new(
+            cosmic::iced::Font::default(),
+            cosmic::iced::Pixels(14.0),
+        ));
+        let mut root = cosmic::Application::view(app);
+        let mut tree = Tree::new(&root);
+        root.as_widget_mut().layout(
+            &mut tree,
+            &renderer,
+            &layout::Limits::new(cosmic::iced::Size::ZERO, size),
+        )
+    }
+
+    /// The action bar's row of groups in the laid-out window: below the
+    /// action-bar node, the first node with several children.
+    fn action_row(root: &layout::Node) -> layout::Node {
+        let mut node = root.children()[1].clone();
+        while node.children().len() == 1 {
+            node = node.children()[0].clone();
+        }
+        node
+    }
+
+    #[test]
+    fn menus_with_a_check_line_up_every_label() {
+        // User, 2026-10-12: View › Styles Panel looked indented because only
+        // it had the check column.
+        let app = test_app(Document::default(), DocumentLocation::Untitled);
+        for (root, layout) in MENU_LAYOUTS {
+            let entries = menu_entries(&app, layout);
+            let checks: Vec<Option<bool>> = entries
+                .iter()
+                .filter_map(|entry| match entry {
+                    MenuEntry::Item { checked, .. } => Some(*checked),
+                    // A submenu's label takes the check column's space.
+                    MenuEntry::Folder { indented, .. } => Some(indented.then_some(false)),
+                    MenuEntry::Divider => None,
+                })
+                .collect();
+            let any = checks.iter().any(Option::is_some);
+            assert!(
+                checks.iter().all(|checked| checked.is_some() == any),
+                "{root:?}: every label lines up"
+            );
+            if matches!(root, command::MenuRoot::View | command::MenuRoot::Window) {
+                assert!(any, "{root:?} has a check");
+            }
+            if matches!(root, command::MenuRoot::File | command::MenuRoot::Edit) {
+                assert!(!any, "{root:?} has none");
+            }
+        }
+    }
+
+    #[test]
+    fn view_toolbar_hides_the_bar_and_is_checked_in_the_view_menu() {
+        let mut app = test_app(Document::default(), DocumentLocation::Untitled);
+        let size = cosmic::iced::Size::new(1280.0, 800.0);
+        let view_menu = |app: &AmiProApp| {
+            let (_, layout) = MENU_LAYOUTS
+                .iter()
+                .find(|(root, _)| *root == command::MenuRoot::View)
+                .unwrap();
+            menu_entries(app, layout)
+                .into_iter()
+                .find_map(|entry| match entry {
+                    MenuEntry::Item {
+                        command: MenuCommand::Command(CommandId::ShowToolbar),
+                        checked,
+                        ..
+                    } => checked,
+                    _ => None,
+                })
+        };
+        assert_eq!(view_menu(&app), Some(true));
+        assert_eq!(root_layout(&app, size).children().len(), 5);
+        send_message(&mut app, Message::Command(CommandId::ShowToolbar));
+        assert_eq!(view_menu(&app), Some(false));
+        let root = root_layout(&app, size);
+        let rows: Vec<_> = root.children().iter().map(layout::Node::bounds).collect();
+        let [menu, tabs, _, _] = rows[..] else {
+            panic!("expected menu, tabs, document row, and status bar: {rows:?}");
+        };
+        assert_eq!(tabs.y, menu.height);
+        assert_eq!(tabs.height, TAB_STRIP_HEIGHT);
+        // Customize Toolbar shows the bar again, so changes can be seen.
+        send_message(&mut app, Message::Command(CommandId::CustomizeToolbar));
+        assert!(app.preferences.toolbar_visible);
+    }
+
+    #[test]
+    fn customize_toolbar_changes_the_bar_and_the_next_start_keeps_it() {
+        let directory =
+            std::env::temp_dir().join(format!("amipro-toolbar-settings-{}", std::process::id()));
+        let config = || {
+            cosmic::cosmic_config::Config::with_custom_path(
+                APP_ID,
+                SETTINGS_VERSION,
+                directory.clone(),
+            )
+            .unwrap()
+        };
+        let mut app = test_app(Document::default(), DocumentLocation::Untitled);
+        let (settings, preferences, styles_visible) = Settings::load(config());
+        assert_eq!(preferences, Preferences::default());
+        assert_eq!(styles_visible, None);
+        app.settings = Some(settings);
+        app.styles_visible = true;
+
+        send_message(&mut app, Message::Command(CommandId::CustomizeToolbar));
+        assert!(app.toolbar_editor.is_some());
+        let save_as = ToolbarItem::Command(CommandId::SaveAs);
+        for edit in [
+            ToolbarEdit::SelectChoice(save_as),
+            ToolbarEdit::SelectItem(2),
+            ToolbarEdit::Add,
+        ] {
+            send_message(&mut app, Message::Toolbar(edit));
+        }
+        assert_eq!(app.preferences.toolbar[3], save_as);
+        // The dialog lays out with the change.
+        let renderer = cosmic::Renderer::Secondary(iced_tiny_skia::Renderer::new(
+            cosmic::iced::Font::default(),
+            cosmic::iced::Pixels(14.0),
+        ));
+        let mut dialog = cosmic::Application::dialog(&app).expect("the dialog is open");
+        let mut tree = Tree::new(&dialog);
+        let node = dialog.as_widget_mut().layout(
+            &mut tree,
+            &renderer,
+            &layout::Limits::new(
+                cosmic::iced::Size::ZERO,
+                cosmic::iced::Size::new(1280.0, 800.0),
+            ),
+        );
+        assert!(node.bounds().width >= 700.0, "{:?}", node.bounds());
+        drop(dialog);
+        // The bar shows the new button.
+        let groups = action_bar_layout(&app.preferences.toolbar, 1280.0).visible_groups;
+        assert_eq!(groups[0].last(), Some(&save_as));
+        send_message(&mut app, Message::CloseToolbarEditor);
+        assert!(app.toolbar_editor.is_none());
+        send_message(&mut app, Message::Command(CommandId::ShowToolbar));
+        send_message(&mut app, Message::Command(CommandId::StylesPanel));
+
+        // The next start reads what was saved.
+        let (_, preferences, styles_visible) = Settings::load(config());
+        assert_eq!(preferences.toolbar, app.preferences.toolbar);
+        assert!(!preferences.toolbar_visible);
+        assert_eq!(styles_visible, Some(false));
+        // View › Ruler is saved the same way (`UI_SPEC.md` §19).
+        #[cfg(feature = "page-surface")]
+        {
+            assert!(preferences.ruler_visible);
+            send_message(&mut app, Message::Command(CommandId::Ruler));
+            let (_, preferences, _) = Settings::load(config());
+            assert!(!preferences.ruler_visible);
+            // So is View › Vertical Ruler (off by default, `UI_SPEC.md` §48).
+            assert!(!preferences.vertical_ruler_visible);
+            send_message(&mut app, Message::Command(CommandId::VerticalRuler));
+            let (_, preferences, _) = Settings::load(config());
+            assert!(preferences.vertical_ruler_visible);
+            // So is View › Status Bar (shown by default).
+            assert!(preferences.status_bar_visible);
+            send_message(&mut app, Message::Command(CommandId::StatusBar));
+            let (_, preferences, _) = Settings::load(config());
+            assert!(!preferences.status_bar_visible);
+        }
+
+        // Reset to Standard is saved too.
+        send_message(&mut app, Message::Command(CommandId::CustomizeToolbar));
+        send_message(&mut app, Message::Toolbar(ToolbarEdit::Reset));
+        let (_, preferences, _) = Settings::load(config());
+        assert_eq!(preferences.toolbar, chrome::standard_toolbar());
+        assert!(preferences.toolbar_visible);
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    /// The user saw "Restore Ami Pro's Default" cut off in the rail
+    /// (2026-10-17): a rail button wraps a label too long for its width,
+    /// growing taller, and never lays out wider than the rail gives it.
+    #[cfg(feature = "page-surface")]
+    #[test]
+    fn rail_buttons_wrap_their_labels_rather_than_cut_them_off() {
+        let renderer = cosmic::Renderer::Secondary(iced_tiny_skia::Renderer::new(
+            cosmic::iced::Font::default(),
+            cosmic::iced::Pixels(14.0),
+        ));
+        let laid_out = |label: &'static str, width: f32| {
+            let mut button = rail_button(label, Some(Message::Repaint));
+            let mut tree = Tree::new(&button);
+            button
+                .as_widget_mut()
+                .layout(
+                    &mut tree,
+                    &renderer,
+                    &layout::Limits::new(
+                        cosmic::iced::Size::ZERO,
+                        cosmic::iced::Size::new(width, 400.0),
+                    ),
+                )
+                .bounds()
+        };
+        let one_line = laid_out("Make Default", 200.0);
+        let wrapped = laid_out("Restore Ami Pro's Default", 90.0);
+        assert!(wrapped.width <= 90.0, "{wrapped:?}");
+        assert!(
+            wrapped.height > one_line.height + 10.0,
+            "{wrapped:?} against {one_line:?}"
+        );
+    }
+
+    #[test]
+    fn the_action_bar_widths_match_the_real_widgets() {
+        // chrome::bar_width predicts the space the bar needs; at exactly
+        // that width the real widgets end inside the bar, with and without
+        // More (the user's report, 2026-10-12: More on a mid-size window).
+        let app = test_app(Document::default(), DocumentLocation::Untitled);
+        let groups = chrome::toolbar_groups(&chrome::standard_toolbar());
+        let needed = chrome::bar_width(&groups, chrome::WIDE_STYLE_FIELD, false);
+        let root = root_layout(&app, cosmic::iced::Size::new(needed, 800.0));
+        let row = action_row(&root);
+        assert_eq!(row.children().len(), 2 * groups.len() - 1, "no More");
+        let last = row.children().last().unwrap().bounds();
+        // Child bounds are relative to the row inside the bar's padding.
+        // Neither short (More too late) nor generous (More too early).
+        assert!(
+            (last.x + last.width - (needed - 2.0 * chrome::BAR_PADDING)).abs() <= 2.0,
+            "{last:?} in {needed}"
+        );
+        // Narrow enough for More: everything shown still fits.
+        let narrow = chrome::bar_width(&groups, chrome::COMPACT_STYLE_FIELD, false) - 1.0;
+        let layout = chrome::action_bar_layout(&chrome::standard_toolbar(), narrow);
+        assert!(!layout.overflow_commands.is_empty());
+        let root = root_layout(&app, cosmic::iced::Size::new(narrow, 800.0));
+        let row = action_row(&root);
+        assert_eq!(row.children().len(), 2 * layout.visible_groups.len() + 1);
+        let last = row.children().last().unwrap().bounds();
+        let predicted = chrome::bar_width(&layout.visible_groups, layout.style_width, true);
+        assert!(
+            (last.x + last.width - (predicted - 2.0 * chrome::BAR_PADDING)).abs() <= 2.0,
+            "{last:?}, predicted {predicted}"
+        );
+        assert!(predicted <= narrow);
+        // A mid-size window shows every group.
+        let root = root_layout(&app, cosmic::iced::Size::new(1_000.0, 800.0));
+        assert_eq!(action_row(&root).children().len(), 2 * groups.len() - 1);
+    }
+
+    #[test]
+    fn the_rail_docks_at_its_width_and_overlays_narrow_windows() {
+        // UI_SPEC.md §4–5, gaps R1, R5, R6: a 216-pixel rail beside the
+        // workspace on wide windows; on narrow ones it starts closed and
+        // opens over the workspace, which keeps its full width.
+        let mut app = test_app(Document::default(), DocumentLocation::Untitled);
+        app.styles_visible = true;
+        let size = cosmic::iced::Size::new(1280.0, 800.0);
+        let document_row = |app: &AmiProApp, size| root_layout(app, size).children()[3].clone();
+        // The row is always the docked slot, then the workspace stacked
+        // under the floating slot, so the workspace keeps its place in the
+        // tree (and its scroll).
+        let docked = document_row(&app, size);
+        let [rail, stack] = docked.children() else {
+            panic!("a docked rail and the workspace");
+        };
+        assert_eq!(rail.bounds().width, RAIL_WIDTH);
+        assert_eq!(stack.bounds().x, RAIL_WIDTH);
+        assert_eq!(stack.children()[0].bounds().width, stack.bounds().width);
+        assert_eq!(stack.children()[1].bounds().width, 0.0);
+
+        send_message(&mut app, Message::WindowResized(900.0));
+        let narrow = cosmic::iced::Size::new(900.0, 640.0);
+        assert!(
+            !app.rail_open(),
+            "a narrow window starts with the rail closed"
+        );
+        let closed = document_row(&app, narrow);
+        let [slot, stack] = closed.children() else {
+            panic!("the empty slot and the workspace");
+        };
+        assert_eq!(slot.bounds().width, 0.0);
+        let full = stack.bounds().width;
+        assert_eq!(stack.children()[0].bounds().width, full);
+        send_message(&mut app, Message::Command(CommandId::StylesPanel));
+        assert!(app.rail_open());
+        assert!(
+            app.styles_visible,
+            "the docked choice is kept for wide windows"
+        );
+        let overlay = document_row(&app, narrow);
+        let [slot, stack] = overlay.children() else {
+            panic!("the empty slot and the stacked workspace");
+        };
+        assert_eq!(slot.bounds().width, 0.0);
+        assert_eq!(stack.bounds().width, full, "the workspace is not squeezed");
+        assert_eq!(stack.children()[0].bounds().width, full);
+        assert_eq!(stack.children()[1].children()[0].bounds().width, RAIL_WIDTH);
+        // Widening again shows the docked rail as the user left it.
+        send_message(&mut app, Message::WindowResized(1280.0));
+        assert!(app.rail_open());
+        send_message(&mut app, Message::Command(CommandId::StylesPanel));
+        assert!(!app.styles_visible);
+    }
+
+    #[test]
+    fn chrome_rows_keep_fixed_heights_and_the_document_row_takes_the_rest() {
+        let mut document = Document::default();
+        document.paragraph_mut(0).text = "Body text on a real page".into();
+        let app = test_app(document, DocumentLocation::Untitled);
+
+        for size in [
+            cosmic::iced::Size::new(1280.0, 800.0),
+            cosmic::iced::Size::new(1920.0, 1080.0),
+        ] {
+            let root = root_layout(&app, size);
+            let rows: Vec<_> = root.children().iter().map(layout::Node::bounds).collect();
+            let [menu, actions, tabs, document_row, status] = rows[..] else {
+                panic!("expected menu, action bar, tabs, document row, and status bar");
+            };
+
+            assert_eq!(actions.height, ACTION_BAR_HEIGHT, "action bar at {size:?}");
+            assert_eq!(tabs.height, TAB_STRIP_HEIGHT, "tab strip at {size:?}");
+            assert_eq!(status.height, STATUS_BAR_HEIGHT, "status bar at {size:?}");
+            assert!(menu.height <= 40.0, "menu row at {size:?}: {}", menu.height);
+            assert!(
+                (status.y + status.height - size.height).abs() < 0.5,
+                "status bar must sit at the window bottom at {size:?}"
+            );
+            let chrome = menu.height + actions.height + tabs.height + status.height;
+            assert!(
+                (document_row.height - (size.height - chrome)).abs() < 0.5,
+                "document row must take all remaining height at {size:?}: {document_row:?}"
+            );
+            assert_eq!(
+                (menu.x, actions.x, tabs.x),
+                (0.0, 0.0, 0.0),
+                "menu, action bar, and tabs share one left edge without an outer frame"
+            );
+        }
+    }
+
+    fn tab_labels(app: &AmiProApp) -> Vec<String> {
+        app.tab_model
+            .iter()
+            .map(|entity| app.tab_model.text(entity).unwrap_or_default().to_owned())
+            .collect()
+    }
+
+    fn active_tab_label(app: &AmiProApp) -> String {
+        app.tab_model
+            .text(app.tab_model.active())
+            .unwrap_or_default()
+            .to_owned()
+    }
+
+    #[test]
+    fn native_tabs_mirror_sessions_through_the_real_message_path() {
+        let mut app = test_app(Document::default(), DocumentLocation::Untitled);
+        drop(cosmic::Application::update(
+            &mut app,
+            Message::Command(CommandId::NewDocument),
+        ));
+        drop(cosmic::Application::update(
+            &mut app,
+            Message::Command(CommandId::NewDocument),
+        ));
+        assert_eq!(tab_labels(&app), ["Untitled", "Untitled 2", "Untitled 3"]);
+        assert_eq!(active_tab_label(&app), "Untitled 3");
+
+        let first = app.tab_model.iter().next().unwrap();
+        drop(cosmic::Application::update(
+            &mut app,
+            Message::TabActivated(first),
+        ));
+        assert_eq!(app.active_session, 0);
+        assert!(app.tab_model.is_active(first));
+
+        drop(cosmic::Application::update(
+            &mut app,
+            Message::Edit(text_editor::Action::Edit(text_editor::Edit::Insert('x'))),
+        ));
+        assert_eq!(
+            tab_labels(&app)[0],
+            "Untitled •",
+            "dirty mark reaches the tab"
+        );
+
+        drop(cosmic::Application::update(
+            &mut app,
+            Message::TabCloseRequested(first),
+        ));
+        assert_eq!(app.pending_close, Some(0), "dirty close must prompt first");
+        assert_eq!(app.tab_model.len(), 3);
+
+        drop(cosmic::Application::update(
+            &mut app,
+            Message::ConfirmCloseDiscard,
+        ));
+        assert_eq!(tab_labels(&app), ["Untitled 2", "Untitled 3"]);
+        assert_eq!(active_tab_label(&app), app.display_name());
+
+        let active_before = app.active_session;
+        drop(cosmic::Application::update(
+            &mut app,
+            Message::TabActivated(first),
+        ));
+        assert_eq!(
+            app.active_session, active_before,
+            "a removed tab entity must be ignored"
+        );
+
+        let last = app.tab_model.iter().last().unwrap();
+        drop(cosmic::Application::update(
+            &mut app,
+            Message::TabCloseRequested(last),
+        ));
+        assert_eq!(
+            tab_labels(&app),
+            ["Untitled 2"],
+            "clean close needs no prompt"
+        );
+        assert_eq!(app.pending_close, None);
+    }
+
+    #[test]
+    fn imported_and_native_tabs_use_file_names_in_session_order() {
+        let mut app = test_app(
+            Document::default(),
+            DocumentLocation::LegacySource(PathBuf::from("/private/README31.SAM")),
+        );
+        app.sessions.push(DocumentSession::new(
+            7,
+            Document::default(),
+            DocumentLocation::Native(PathBuf::from("/tmp/a-much-longer-native-name.amipro")),
+            "Ready".into(),
+        ));
+        app.active_session = 1;
+        app.sync_tab_model();
+
+        assert_eq!(
+            tab_labels(&app),
+            ["README31.SAM", "a-much-longer-native-name.amipro"]
+        );
+        assert_eq!(active_tab_label(&app), "a-much-longer-native-name.amipro");
+        assert!(
+            app.tab_model
+                .iter()
+                .all(|entity| app.tab_model.is_closable(entity))
+        );
+    }
+
+    #[test]
+    fn new_document_button_follows_tabs_and_stays_reachable_when_they_overflow() {
+        let padding = f32::from(CHROME_HORIZONTAL_PADDING);
+        let tab_strip_parts = |app: &AmiProApp, window: cosmic::iced::Size| {
+            let root = root_layout(app, window);
+            let layout = cosmic::iced::advanced::Layout::new(&root);
+            let strip = layout.children().nth(2).expect("tab strip row");
+            let row = strip.children().next().expect("responsive tab row");
+            let parts: Vec<_> = row.children().map(|part| part.bounds()).collect();
+            (parts[0], parts[1])
+        };
+
+        let mut app = test_app(Document::default(), DocumentLocation::Untitled);
+        let (tabs, new_document) = tab_strip_parts(&app, cosmic::iced::Size::new(1280.0, 800.0));
+        assert!(
+            new_document.x <= padding + 240.0 + 4.0 + 0.5,
+            "with one tab, New Document follows it: {tabs:?} {new_document:?}"
+        );
+
+        for _ in 0..15 {
+            drop(cosmic::Application::update(
+                &mut app,
+                Message::Command(CommandId::NewDocument),
+            ));
+        }
+        // Collapsed tab bars round to whole tabs, so sweep widths rather than
+        // relying on one width that happens to leave room.
+        for width in (900..=1920).step_by(7) {
+            let window = cosmic::iced::Size::new(width as f32, 800.0);
+            let (tabs, new_document) = tab_strip_parts(&app, window);
+            assert!(
+                new_document.x + new_document.width <= window.width - padding + 0.5,
+                "New Document must stay inside a {width}px window: {new_document:?}"
+            );
+            assert!(
+                tabs.x + tabs.width <= new_document.x,
+                "overflowing tabs must not cover New Document at {width}px: {tabs:?} {new_document:?}"
+            );
+            assert_eq!((new_document.width, new_document.height), (32.0, 32.0));
+        }
+    }
+
+    #[test]
+    fn action_bar_character_state_distinguishes_on_off_mixed_and_unavailable() {
+        let mut document = Document::default();
+        document.paragraph_mut(0).text = "bold plain".into();
+        document.paragraph_mut(0).runs.push(CharacterRun {
+            start: 0,
+            end: 4,
+            format: CharacterFormat {
+                bold: Some(true),
+                ..CharacterFormat::default()
+            },
+        });
+        let selected = |start, end| text_editor::Cursor {
+            position: text_editor::Position {
+                line: 0,
+                column: end,
+            },
+            selection: Some(text_editor::Position {
+                line: 0,
+                column: start,
+            }),
+        };
+
+        assert_eq!(
+            selected_character_toggle_state(&document, selected(0, 4), CharacterAttribute::Bold),
+            ToggleState::On
+        );
+        assert_eq!(
+            selected_character_toggle_state(&document, selected(5, 10), CharacterAttribute::Bold),
+            ToggleState::Off
+        );
+        assert_eq!(
+            selected_character_toggle_state(&document, selected(0, 10), CharacterAttribute::Bold),
+            ToggleState::Mixed
+        );
+        assert_eq!(
+            selected_character_toggle_state(
+                &document,
+                text_editor::Cursor {
+                    position: text_editor::Position { line: 0, column: 2 },
+                    selection: None,
+                },
+                CharacterAttribute::Bold,
+            ),
+            ToggleState::Unavailable
+        );
+    }
+}

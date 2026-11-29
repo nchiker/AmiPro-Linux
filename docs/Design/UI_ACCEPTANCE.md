@@ -1450,6 +1450,14 @@ Physical checklist, ranked (about fifteen minutes):
 - [ ] Save As SAM, close and reopen: charts, equations and adjusted images are as left; open the file in the page view and the PDF export to see them drawn.
 - [ ] Tell me how the equation and chart look beside Ami Pro's (the widths of `\sqrt` and `\left`...`\right` are the known weak spots) and how the rail panels feel.
 
+## Physical record, 2026-11-29
+
+PHYSICAL PASS (user: "all checks already passed") for spreadsheet paste
+(`UI_SPEC.md` §51), AutoCorrect (§52), Preferences, Ctrl+N and centimetres
+(§53), crash recovery after `kill -9` (§44), table data (§41), and objects
+(§42). It answers the list in `docs/SESSION_HANDOFF.md`; checklist boxes were
+not reported one by one, and the app used was not stated.
+
 ## 11. Physical sign-off summary
 
 | Gate | Result | Evidence/date | Remaining issue |
@@ -1483,11 +1491,11 @@ Physical checklist, ranked (about fifteen minutes):
 | TOC, index, glossary (§10, `UI_SPEC.md` §36) | AUTOMATED PASS; VM PASS (TI1T2, TI2TOC, TI3T, TI1IDX reproduced; twins ATI1, ATI1X, ATI3, AGL1) / PHYSICAL PASS | 2026-11-03, `docs/TOC_INDEX_PROGRESS.md` | None |
 | Master documents (§10, `UI_SPEC.md` §37) | AUTOMATED PASS; VM PASS (MD2, MD3 reproduced; twins AMS, AMA–AMC) / PHYSICAL PASS | 2026-11-03, `docs/MASTER_PROGRESS.md` | None |
 | Run A commands and views (§10, `UI_SPEC.md` §39) | AUTOMATED PASS; VM PASS (New… for nine sheets; line numbering LN1–LN20 and twins LNT1, LNT2; passwords PWA–PWEMP byte for byte and twins PWT1, PWT2; twin CAT1) / PHYSICAL PASS (CA.1–CA.12, then line numbering, passwords, and Move Up/Down: the user, 2026-11-05, "all test passed") | 2026-11-05, `docs/COMMANDS_PROGRESS.md` | New View, Vertical Ruler, Draft's frame markers not built (CK10, CK11) |
-| Table data (§10, `UI_SPEC.md` §41) | AUTOMATED PASS; VM PASS (engine and storage; twins ATD1–ATD5) / PHYSICAL PENDING | 2026-11-06, `docs/TABLE_DATA_PROGRESS.md` | Physical checklist above |
+| Table data (§10, `UI_SPEC.md` §41) | AUTOMATED PASS; VM PASS (engine and storage; twins ATD1–ATD5) / PHYSICAL PASS (user, 2026-11-29) | 2026-11-06, `docs/TABLE_DATA_PROGRESS.md` | See the 2026-11-29 record |
 | Help (`UI_SPEC.md` §45, P6.4) | AUTOMATED PASS / PHYSICAL PENDING | 2026-11-07 | Physical checklist "Help" below |
 | Updates (`UI_SPEC.md` §43, P6.2) | AUTOMATED PASS / PHYSICAL PENDING | 2026-11-07 | Physical checklist above; needs a published release |
-| Crash recovery (`UI_SPEC.md` §44, P6.3) | AUTOMATED PASS / PHYSICAL PENDING | 2026-11-07 | Physical checklist above |
-| Objects (§10, `UI_SPEC.md` §42) | AUTOMATED PASS; VM PASS (twins CHT1, EQT2, the adjusted `.tgf`, an OLE round trip) / PHYSICAL PENDING | 2026-11-07, `docs/OBJECTS_PROGRESS.md` | Physical checklist above |
+| Crash recovery (`UI_SPEC.md` §44, P6.3) | AUTOMATED PASS / PHYSICAL PASS (user, 2026-11-29) | 2026-11-07 | See the 2026-11-29 record |
+| Objects (§10, `UI_SPEC.md` §42) | AUTOMATED PASS; VM PASS (twins CHT1, EQT2, the adjusted `.tgf`, an OLE round trip) / PHYSICAL PASS (user, 2026-11-29) | 2026-11-07, `docs/OBJECTS_PROGRESS.md` | See the 2026-11-29 record |
 | Pictures (§10, `UI_SPEC.md` §25) | AUTOMATED PASS; VM PASS (twelve twins: API1, API2, API5, API7, API8, APIRT, APNG, AJPG, APCX, ATIF, ACELL, AFRM; re-saves API8S, ACELLS) / PHYSICAL PASS (paste and drop after two fixes) | 2026-10-18, `docs/PICTURES_PROGRESS.md` | None |
 
 Overall interface acceptance remains **FAIL / NOT ACCEPTED** until A–F required

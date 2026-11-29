@@ -53,20 +53,14 @@ work) is in `docs/HANDOFF_ARCHIVE.md`.
 - AutoCorrect typing (release, README31): letters unchanged; keys ending a
   word about 0.1 ms slower at the median.
 - Corpus audit and VM comparison were not run.
-- Layer 3: nothing newly accepted.
+- Layer 3: see "Physical checks: passed".
 
-## Physical checks pending (most important first)
+## Physical checks: passed
 
-Use 0.1.4 or later.
-
-1. Copy cells in Gridcraft; paste in the text and in a table.
-2. AutoCorrect while typing: "teh ", Ctrl+Z; anything it changes that it
-   should not.
-3. Preferences: all five pages fit and read well; Ctrl+N with your default
-   style sheet.
-4. Centimetres: the rulers, Page Layout, and one frame's properties; then back
-   to inches.
-5. Still pending from before: crash recovery (kill -9), runs C and D.
+PHYSICAL PASS (user, 2026-11-29: "all checks already passed") for the list this
+handoff held: spreadsheet paste, AutoCorrect, Preferences with Ctrl+N,
+centimetres, crash recovery after `kill -9`, and runs C and D. Items were not
+reported one by one, and the app used for them was not stated.
 
 ## Open
 

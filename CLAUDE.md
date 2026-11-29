@@ -39,7 +39,7 @@ No top-level `src/`. A dependency-free core Cargo workspace (edition 2024) plus 
 | `crates/exchange` | `amipro-exchange` | Export and import: DOCX, ODT, RTF, Markdown, text, XLSX/ODS sheets; zip and XML readers; the neutral exchange document |
 | `crates/text` | `amipro-text` | Plain text of a SAM or native document from bytes (`sniff`, `extract_text`), for search; used by Stack; depends only on `amipro-document` and `amipro-formats` |
 | `app/cosmic` | `amipro-cosmic` | libcosmic app (rev `dbc62f2`, cosmic-text 0.19); own `Cargo.lock`, excluded from the workspace |
-| `tools/` | n/a | ISO extractor, `ghidra/`, `vm/`, `verify.sh`, `corpus.sh`, `bench-ab.sh`, `package-deb.sh`, `release.sh` (`experiments/` is not adopted) |
+| `tools/` | n/a | ISO extractor, `ghidra/`, `vm/`, `verify.sh`, `corpus.sh`, `bench-ab.sh`, `build-release.sh` (release binary without local folder paths), `package-deb.sh`, `release.sh` (`experiments/` is not adopted) |
 | `Reference/` | n/a | **Gitignored** private ISO and samples. Never commit or embed |
 
 `app/cosmic/src/` by area (the normal build is the `page-surface` feature; `UI_SPEC.md` has a section per area):
@@ -60,7 +60,7 @@ No top-level `src/`. A dependency-free core Cargo workspace (edition 2024) plus 
 - Master and merge: `master*.rs`, `merge*.rs`, `data_file.rs`, `envelope_panel.rs`.
 - Tests, prototypes: `page_surface_app_tests.rs` (`Runtime` harness), `scenario_tests/`, `layout_comparison.rs`, `document_highlighter.rs`, `rich_*.rs` (not default).
 
-Builds: normal (page surface), `--no-default-features` (text editor; unmaintained, tested only before releases with `tools/verify.sh --release`; user, 2026-11-28), `rich-editor-prototype`.
+Builds: normal (page surface), `--no-default-features` (text editor; unmaintained, checked only with `tools/verify.sh --all-builds`, not part of a release; user, 2026-11-29), `rich-editor-prototype`.
 
 ## Build and test
 
@@ -68,15 +68,15 @@ Builds: normal (page surface), `--no-default-features` (text editor; unmaintaine
 cargo test --workspace --offline                                              # core
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --offline --manifest-path app/cosmic/Cargo.toml                    # normal build
-cargo test --offline --no-default-features --manifest-path app/cosmic/Cargo.toml   # text editor: before releases only
-cargo test --offline --all-features --manifest-path app/cosmic/Cargo.toml     # before releases, or after changing rich_*.rs
+cargo test --offline --no-default-features --manifest-path app/cosmic/Cargo.toml   # text editor: only when wanted
+cargo test --offline --all-features --manifest-path app/cosmic/Cargo.toml     # after changing rich_*.rs
 cargo test --offline --manifest-path app/cosmic/Cargo.toml scenarios::        # the scenario suite (about 35 s in debug)
-cargo clippy --offline --manifest-path app/cosmic/Cargo.toml --all-targets -- -D warnings   # --all-features before releases
+cargo clippy --offline --manifest-path app/cosmic/Cargo.toml --all-targets -- -D warnings   # --all-features after changing rich_*.rs
 cargo run --offline --manifest-path app/cosmic/Cargo.toml                     # the app
 ```
 
 - Last counts (2026-11-29): core 831 (+30 ignored); COSMIC default 858 (97 ignored), text editor 138 (9 ignored); all features 865 (97 ignored); `tools/verify.sh --release` passed for 0.1.4. Dependencies build at opt-level 2 in dev and test: a default app test run takes about 70 s once built (a full rebuild about 14 minutes: run it in the background). `RUSTC_BOOTSTRAP=1` (for `--report-time`) rebuilds every dependency. `tools/test-changed.sh` runs only the affected tests. Run the test steps with `AMIPRO_STYLES` unset (the style-sheet tests count sheets); set it for corpus and layout runs only.
-- `tools/verify.sh [--quick] [--release] [--corpus]`: fmt, Clippy, tests (logs in `target/verify/`; the text editor and all-features builds only with `--release`; routine checks are the core and the normal app build; user, 2026-11-28). `tools/corpus.sh`: corpus audit. `tools/bench-ab.sh BASE_REV [ROUNDS]`: release A/B.
+- `tools/verify.sh [--quick] [--release] [--all-builds] [--corpus]`: fmt, Clippy, tests (logs in `target/verify/`; routine checks are the core and the normal app build; `--release` adds the shipped optimised build; the text editor and all features only with `--all-builds`; user, 2026-11-29). `tools/corpus.sh`: corpus audit. `tools/bench-ab.sh BASE_REV [ROUNDS]`: release A/B.
 - The ignored twin, benchmark, census, and comparison commands are in `docs/TEST_COMMANDS.md`.
 - Benchmark caution: the host runs other workloads (governor `powersave`); compare with interleaved A/B runs, not old numbers.
 

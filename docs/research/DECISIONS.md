@@ -3604,3 +3604,12 @@ the experimental editor (`Message::Edit`), so it says nothing about the page sur
 - A change of unit closes rail panels and drops every box's draft.
 - The editing crate's "at most 22 inches" refusal is unchanged (still true; the app's boxes refuse first).
 
+
+## 2026-11-29: release checks and release build (user decision)
+
+- `tools/verify.sh --release` checks what is shipped: the core, the normal app build, and its optimised build. The
+  text editor and all features moved to `--all-builds`. The shipped build is built last, so `target/release` holds it
+  (before, the all-features release build was left there).
+- Release binaries are built with `tools/build-release.sh`, which replaces the home, Cargo, and repository folders in
+  the program with fixed names; `tools/release.sh` refuses a binary holding one. Releases up to 0.1.4 hold those
+  paths. The package's maintainer field is unchanged.

@@ -7,7 +7,7 @@ sample documents, or other proprietary material.
 ## Build the package (on the build machine)
 
 ```sh
-cd app/cosmic && cargo build --release -j1 && cd ../..
+tools/build-release.sh -j1
 tools/package-deb.sh        # writes dist/amipro-linux_<version>_amd64.deb
 ```
 

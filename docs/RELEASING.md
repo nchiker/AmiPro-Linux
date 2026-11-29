@@ -17,12 +17,15 @@ program as an error and never installed. Pre-releases are not offered
 ## Steps
 
 Before step 1, run `tools/verify.sh --release` (with `AMIPRO_STYLES` unset). It
-runs the checks routine work leaves out: the text editor
-(`--no-default-features`) and all features.
+checks what is shipped: the core, the normal app build, and its optimised
+build. The text editor (`--no-default-features`) and all features are not part
+of a release; `--all-builds` checks them when wanted.
 
 1. Set `version` in `app/cosmic/Cargo.toml` to `X.Y.Z`, update the lock file
-   (`cargo build --release -j1` in `app/cosmic` does), commit.
-2. Build the binary: `cd app/cosmic && cargo build --release -j1`.
+   (`tools/build-release.sh -j1` does), commit.
+2. Build the binary: `tools/build-release.sh -j1`. It keeps this computer's
+   folder paths out of the program; a plain `cargo build --release` does not,
+   and step 4 refuses its binary.
 3. Write the release notes in a file (the program shows the first 20 lines,
    so put the summary first).
 4. `tools/release.sh X.Y.Z NOTES.md`. It refuses when `Cargo.toml` says

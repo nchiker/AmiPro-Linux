@@ -76,7 +76,7 @@ AMIPRO_PERF_SAM=$PWD/Reference/SAM/README31.SAM cargo test --offline --release \
 
 Gate scripts (2026-10-11):
 
-- `tools/verify.sh [--quick] [--release] [--corpus]` runs fmt, strict Clippy, and tests for the core and the app (default and all features). Logs go to `target/verify/`.
+- `tools/verify.sh [--quick] [--release] [--all-builds] [--corpus]` runs fmt, strict Clippy, and tests for the core and the normal app build; `--release` adds the shipped optimised build, `--all-builds` the text editor and all features. Logs go to `target/verify/`.
 - `tools/corpus.sh` runs the corpus audit, re-extracting the corpus from the ISO if `/tmp` was cleared.
 - `tools/bench-ab.sh BASE_REV [ROUNDS]` is the interleaved release A/B of both editor baselines against the working tree.
 
@@ -125,7 +125,7 @@ AMIPRO_SCREENSHOT_DIR=DIR cargo test --offline --manifest-path app/cosmic/Cargo.
 ## Debian package (P6.1)
 
 ```sh
-cd app/cosmic && cargo build --release -j1 && cd ../..   # one cargo command at a time on this host
+tools/build-release.sh -j1                                # one cargo command at a time on this host
 tools/package-deb.sh                                      # dist/amipro-linux_<version>_amd64.deb
 dpkg-deb --info dist/*.deb; dpkg-deb --contents dist/*.deb
 lintian dist/*.deb                                        # if installed

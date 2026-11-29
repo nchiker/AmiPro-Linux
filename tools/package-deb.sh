@@ -1,13 +1,13 @@
 #!/bin/sh
 # Builds dist/amipro-linux_<version>_amd64.deb from the existing release binary
-# (it does not build; run `cargo build --release -j1` in app/cosmic first).
+# (it does not build; run `tools/build-release.sh -j1` first).
 # Version = $AMIPRO_VERSION, else <Cargo.toml version>+git<short rev>[.dirty]. Needs dpkg-deb; uses
 # dpkg-shlibdeps for Depends (falls back to ldd + dpkg -S).
 set -eu
 repo=$(cd "$(dirname "$0")/.." && pwd)
 cd "$repo"
 bin=app/cosmic/target/release/amipro-cosmic
-[ -x "$bin" ] || { echo "missing $bin; build it first (cargo build --release -j1)" >&2; exit 1; }
+[ -x "$bin" ] || { echo "missing $bin; build it first (tools/build-release.sh -j1)" >&2; exit 1; }
 newer=$(git ls-files app crates Cargo.toml Cargo.lock | grep -v -E '(_tests?\.rs|/tests/|/scenario_tests/)' | while read -r f; do
   [ "$f" -nt "$bin" ] && echo "$f"; done | head -3)
 [ -z "$newer" ] || { echo "sources newer than the binary, rebuild first:" >&2; echo "$newer" >&2; exit 1; }

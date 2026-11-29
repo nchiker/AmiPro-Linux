@@ -28,8 +28,8 @@ work) is in `docs/HANDOFF_ARCHIVE.md`.
 ## Release (2026-11-29)
 
 - 0.1.4 is published (GitHub Releases); the public package's checksum was
-  checked. The agent did not install it (0.1.3 was installed at the release):
-  updating with Help > Check for Updates… is also its first install test.
+  checked. 0.1.4 was installed on this machine by the end of the session (the agent
+  did not install it; how it was updated has not been reported).
 - Since then (`6abb780`, not in 0.1.4): `tools/verify.sh --release` checks only
   what ships (it passed: core 831, default 858, release build); the text editor
   and all features are `--all-builds` (not run since the change). Releases are
@@ -57,7 +57,7 @@ work) is in `docs/HANDOFF_ARCHIVE.md`.
 
 ## Physical checks pending (most important first)
 
-Update to 0.1.4 first.
+Use 0.1.4 or later.
 
 1. Copy cells in Gridcraft; paste in the text and in a table.
 2. AutoCorrect while typing: "teh ", Ctrl+Z; anything it changes that it

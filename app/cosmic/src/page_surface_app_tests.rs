@@ -525,6 +525,37 @@ fn page_surface_typing_performance_baseline() {
             undo.push(started.elapsed());
         }
         eprintln!("  undo: total {}", summary(&mut undo));
+        // Words with slips, a key at a time, so AutoCorrect's checks and
+        // corrections run (`AMIPRO_PERF_NOAUTOCORRECT=1`: switched off).
+        if std::env::var_os("AMIPRO_PERF_NOAUTOCORRECT").is_some() {
+            app.preferences.autocorrect.enabled = false;
+        }
+        let (mut every, mut ending, mut update) = (Vec::new(), Vec::new(), Vec::new());
+        for key in " teh adn word THe more, ".repeat(8).chars() {
+            let started = Instant::now();
+            page(&mut app, PageAction::Insert(key.to_string()));
+            let updated = started.elapsed();
+            harness.frame(&app);
+            let total = started.elapsed();
+            every.push(total);
+            if key == ' ' || key == ',' {
+                ending.push(total);
+                update.push(updated);
+            }
+        }
+        eprintln!(
+            "  words: every key total {}; word-ending keys total {}; word-ending update {}",
+            summary(&mut every),
+            summary(&mut ending),
+            summary(&mut update)
+        );
+        assert_eq!(
+            app.document.paragraphs()[paragraph]
+                .text
+                .contains(" the and "),
+            app.preferences.autocorrect.enabled,
+            "AutoCorrect ran exactly when on"
+        );
     }
 }
 

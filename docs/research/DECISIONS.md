@@ -3583,3 +3583,9 @@ conventions: `UI_SPEC.md` §50, "Modal dialogs". Decisions:
 - Only text typed up to the caret is checked; the record is dropped as soon as the caret leaves its end.
 - `Command::ReplaceKeepingFormat` changes a word's letters, each keeping the format in its place.
 
+AutoCorrect's typing measure (release, README31, `page_surface_typing_performance_baseline`, three interleaved rounds
+on and off in one build; `AMIPRO_PERF_NOAUTOCORRECT=1` is off): letters unchanged; keys ending a word about 0.1 ms
+slower at the median (1.32/1.55/1.45 ms against 1.22/1.44/1.33 ms, round 2), p95 up to about 0.3 ms more or a little
+over in places, worst 4.0 ms once. No glossary file was set. `tools/bench-ab.sh` measures only the text editor and
+the experimental editor (`Message::Edit`), so it says nothing about the page surface.
+

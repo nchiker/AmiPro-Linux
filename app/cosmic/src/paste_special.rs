@@ -103,7 +103,13 @@ impl Format {
         match self.kind() {
             Kind::Text => "as text".into(),
             Kind::RichText => "as formatted text".into(),
-            Kind::Html => "as text".into(),
+            Kind::Html => {
+                if amipro_exchange::html_table::read(&self.bytes).is_some() {
+                    "as a table".into()
+                } else {
+                    "as text".into()
+                }
+            }
             Kind::Image => "as a picture".into(),
             Kind::Files => {
                 let files = picture_insert::dropped_pictures(&self.bytes).len();

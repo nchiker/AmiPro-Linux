@@ -60,6 +60,7 @@ mod preferences;
 mod proofing;
 mod references;
 mod selecting;
+mod spreadsheet_paste;
 mod styles;
 mod table_data;
 mod tables;

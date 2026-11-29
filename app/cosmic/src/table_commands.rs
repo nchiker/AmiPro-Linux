@@ -222,7 +222,7 @@ impl AmiProApp {
 
     /// The width a table's columns may take: the text column it stands in
     /// for a table in the text, the frame's inside for a frame table.
-    fn table_room(&self, frame: FrameId) -> Option<Twips> {
+    pub(crate) fn table_room(&self, frame: FrameId) -> Option<Twips> {
         let holder = self.document.frame(frame)?;
         if let Placement::Fixed { rect, .. } = holder.placement {
             let margins = holder.style.interior.margins;
@@ -233,7 +233,7 @@ impl AmiProApp {
 
     /// The width of the text column the caret is in (the page's first
     /// column when the caret's line is not laid out).
-    fn caret_column_width(&self) -> Twips {
+    pub(crate) fn caret_column_width(&self) -> Twips {
         let layout = self.pages.layout();
         let focus = self.page_selection.focus;
         let page = layout
@@ -1036,7 +1036,7 @@ impl AmiProApp {
                 copied.as_str() == text.trim_end_matches(['\n', '\r']) || copied == text
             })
             .map(|(_, block, whole)| (block.clone(), *whole));
-        let Some(at) = self.table_at() else {
+        if self.table_at().is_none() {
             // A whole table copied, pasted in the main text: a new table.
             if let Some((block, true)) = copied
                 && let Some(TableTarget::Text(position)) = self.table_target()
@@ -1086,6 +1086,16 @@ impl AmiProApp {
             }
             None => return false,
         };
+        self.paste_block_in_table(block);
+        true
+    }
+
+    /// `block` pasted over the cells from the caret's, or over the selected
+    /// ones (`13b0:4065`), and what came of it in the status bar.
+    pub(crate) fn paste_block_in_table(&mut self, block: amipro_editing::tables::CellBlock) {
+        let Some(at) = self.table_at() else {
+            return;
+        };
         let page_table = self
             .document
             .frame(at.frame)
@@ -1110,7 +1120,6 @@ impl AmiProApp {
                 session.status = format!("Cells not pasted: {reason}");
             }
         }
-        true
     }
 }
 

@@ -382,6 +382,8 @@ The user: colour selection "more like modern color selectors. Easier to choose w
 - 2026-11-25, UI work and reviews (`UI_SPEC.md` §46–§50): save type, drag selection across pages, View › Vertical Ruler, Format Painter, the UI and modal dialog reviews, Preferences, opening zoom; scenarios and three fixes (Go To's box selected on opening, the input method during drag auto-scroll, the scroll offset at fractional zoom). AUTOMATED PASS; PHYSICAL PASS (user, 2026-11-25). Released as 0.1.3.
   - The ranked checklist is in `docs/SESSION_HANDOFF.md`. No blocker for development; core and app Clippy pass.
 
+- 2026-11-28, pasting a spreadsheet (`UI_SPEC.md` §51): built; next: the user's physical check with Gridcraft.
+
 ## Execution and reporting
 
 Work in small independent increments, commit after tests, update parity matrix as evidence changes. Maintain `docs/research/DECISIONS.md` for nontrivial decisions. At the end of each session record last commit, commands/tests/results, known blockers and next unblocked task. Do not ask the user to approve routine next steps. Never mark a phase complete without executable proof.

@@ -10,7 +10,8 @@ context: command:PasteSpecial, panel:PasteSpecial
 
 The program tests the clipboard for text, Rich Text, HTML, several image formats, and file lists, and lists the ones present. The first row is selected. Press **Paste**, or double-click a row, to insert it at the caret in one undo step.
 
-- Text and HTML arrive as text; HTML loses its markup.
+- Text arrives as text.
+- HTML that is a table by itself, as a spreadsheet copies, is listed "as a table" and pasted as [Paste](clipboard) would. Other HTML arrives as text, without its markup.
 - Rich Text arrives with its formatting.
 - An image, or the first picture file of a file list, becomes a picture.
 

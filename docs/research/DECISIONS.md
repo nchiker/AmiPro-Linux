@@ -3561,3 +3561,18 @@ conventions: `UI_SPEC.md` §50, "Modal dialogs". Decisions:
   flows, one line per paragraph, blank flows left out. Bad input gives `Unreadable`, never a panic (a caught panic is
   `Damaged`). `VERSION` is bumped whenever the text for the same input changes.
 - No change to the formats or document crates: `import_sam` and `Document::decode_native` already take bytes.
+
+## 2026-11-28: pasting a spreadsheet (`UI_SPEC.md` §51; user: "go ahead with all three steps")
+
+- Ami Pro 3.1's plain Paste takes its own formats, then RTF and BIFF, then plain text (`OBJECTS_NOTES.md` §4.1,
+  from the user's guide; `13b0:0528` checks the import filters' formats before `CF_TEXT`). Tabbed text pasted in
+  a table fills cells and outside one stays text (`TABLE_EDIT_NOTES.md`). That a Windows spreadsheet's paste made
+  a table through RTF or BIFF is inferred, not seen in the VM.
+- Gridcraft 0.19.1 offers `text/html` (one `<table>`, inline styles) and tab-separated text, no RTF (its source,
+  `range_html`; a live copy was not captured). So HTML that is one table, and nothing else, is the signal for a
+  table; tabbed text alone is not (code and plain text have tabs).
+- In a table the cells come before rich text: before this, RTF put a whole spreadsheet into one cell.
+- Cells from text or HTML keep the destination's lines, leader, and protection (`CellData::keep_look`); before
+  this, pasting tabbed text removed them. Cells copied in the app still bring their whole look.
+- A new pasted table gets lines around every cell (an improvement: Create Table's default is none).
+

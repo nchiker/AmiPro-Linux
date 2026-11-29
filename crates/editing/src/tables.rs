@@ -186,6 +186,11 @@ pub struct CellData {
     pub format: CellFormat,
     /// The cell's formula as typed, if it has one.
     pub formula: Option<String>,
+    /// Pasted over a cell, the cell's own lines, leader, and protection
+    /// stay, and its fill unless `format` has one: for cells from text or
+    /// another program, which have no Ami Pro look of their own
+    /// (`UI_SPEC.md` §51). Cells copied in Ami Pro bring their whole look.
+    pub keep_look: bool,
 }
 
 impl CellBlock {
@@ -217,6 +222,7 @@ impl CellBlock {
                                 .unwrap_or_default(),
                             format: cell.format,
                             formula: cell.formula.clone(),
+                            keep_look: false,
                         }
                     })
                     .collect()
@@ -241,6 +247,7 @@ impl CellBlock {
                         paragraphs: vec![document.new_paragraph(part, style)],
                         format: CellFormat::default(),
                         formula: None,
+                        keep_look: true,
                     })
                     .collect()
             })
@@ -2234,7 +2241,11 @@ fn paste_cells(
             if let Some(frame) = cell.frame.take() {
                 crate::frames::delete_frame_tree(next, frame, report);
             }
-            cell.format = data.format;
+            if data.keep_look {
+                cell.format.fill = data.format.fill.or(cell.format.fill);
+            } else {
+                cell.format = data.format;
+            }
             // The formula moves by the distance between where the cell came
             // from and where it lands (a repeated block per tile).
             cell.formula = data.formula.clone();

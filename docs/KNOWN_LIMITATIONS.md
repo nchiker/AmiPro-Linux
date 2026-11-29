@@ -37,6 +37,15 @@ feature is in `FEATURE_PARITY.md`; this page is the user-facing summary.
   not give Ami Pro's "DDE" and "too large" refusals.
 - Merge: Ami Pro's odd date parsing results, and dBASE memo fields.
 
+## Pasting from a spreadsheet
+
+- A new table comes from a clipboard whose HTML is one table (or whose rich
+  text holds one); tabbed text alone stays text in the main text.
+- The spreadsheet's fonts, sizes, column widths, borders, number formats, and
+  formulas are not copied; columns fit the text column evenly, so a wide
+  sheet gets narrow columns. Cells are not merged in an existing table.
+- More than 10,000 cells, 250 columns, or 4,000 rows paste as text.
+
 ## Selection and preferences
 
 - A mouse drag selects within the text it started in: from the main text it

@@ -909,6 +909,7 @@ pub fn table_data_document(table: &DataTable, row_height: amipro_document::Twips
             .collect(),
         format: Default::default(),
         formula: None,
+        keep_look: false,
     };
     let mut block_rows = vec![
         table

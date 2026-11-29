@@ -6062,3 +6062,113 @@ Import, recovery, merge) takes it once, after the update that made it
 chosen for a tab stays with it, and tabs already open keep theirs when the
 preference changes. Kept in the configuration as `open_zoom`.
 
+
+## 51. Pasting a spreadsheet — approved by the user 2026-11-28
+
+A spreadsheet's cells pasted make a table, or fill one. The signal is the
+clipboard's HTML (Gridcraft offers HTML and tab-separated text, no rich
+text).
+
+**What counts as a table.** The HTML holds one table with two or more cells,
+no table inside it, and no text or picture outside it (`head`, `style`,
+`script`, comments, and empty wrappers do not count). A web selection with
+text around a table is not one. Tabbed text alone never makes a table. At
+most 250 columns, 4000 rows, and 10,000 cells; a larger one pastes as before.
+
+**Paste in the main text.** With rich text (RTF) on the clipboard, Paste is
+unchanged (the RTF import brings its own table). Without it, a table as
+above becomes a new table at the caret, replacing a selection: columns
+fitting the text column, Create Table's defaults, lines around every cell
+(Table style Grid, so that it reads as a table). With an empty text frame
+selected, the table goes in the frame. Where a table cannot go (a header,
+footnote, or text frame's text), the text pastes as before.
+
+**Paste in a table** (caret in a cell, or cells selected). The cells fill
+from the caret's cell (TK10's rules: a selection repeats the block, columns
+past the last are dropped, a table in the text gains rows). The HTML table
+is used first, even when RTF is offered. Without one, rich text whose plain
+text has tabs fills the cells from that text; other rich text pastes as
+before. The destination cells keep their lines, line colour, leader, and
+protection, for HTML and for tabbed text alike; their fill changes only when
+the pasted cell has one. Merged cells are not joined in an existing table:
+the text goes in the top-left cell and the cells it covered are left empty.
+
+**Look kept.** Bold, italic, underline, strikethrough, text colour, cell
+fill, horizontal alignment (centre, right, justified), line breaks in a
+cell, and, in a new table, merged cells (Connect Cells). Black text and
+white fill are not recorded. Fonts, sizes, the source's borders and column
+widths, and number formats are not taken: text is in Table Text, numbers as
+the spreadsheet shows them, and formulas are not brought across.
+
+**One undo step** for each paste. The status bar says "Table pasted" or
+"Cells pasted".
+
+**Other pastes.** Paste as Plain Text is unchanged. Paste Special's HTML row
+reads "as a table" when the HTML is a table as above and does what Paste
+does with it; its Text row pastes the plain text without making a table in
+the main text.
+
+## 52. AutoCorrect — approved by the user 2026-11-28 (defaults as written, on)
+
+Fixes common typing mistakes as a word is finished. An addition: Word Pro had
+such a feature ("Smart Correct" in one 1996 review); none was found for Ami
+Pro 3.1 in the strings and notes searched. It only changes text being typed,
+so documents and their formats are unchanged.
+
+**When.** A word typed in the document is checked when a space, Enter, or one
+of `. , ; : ! ? )` is typed after it. Nothing else is touched: not pasted,
+imported, or already written text, and not dialog or find-bar fields.
+
+**Rules,** each with its own switch:
+
+| Rule | Example | Default |
+|---|---|---|
+| Replace from a list | teh → the, adn → and | On |
+| Two capitals at the start of a word | THe → The | On |
+| Capital at the start of a sentence | `. the` → `. The` | Off |
+| Curly quotes and dashes, as typed | "a" → “a”, -- → — | Off |
+
+- The list starts with a short English list written for this app, and the
+  user adds and removes entries. A replacement keeps the typed case: teh,
+  Teh, TEH give the, The, THE. The built-in entries apply to English text
+  only; the user's own apply in every language.
+- Two capitals applies to a word of two capitals then only small letters.
+  A plural of an abbreviation (one small s: IDs, PCs) and units such as MHz
+  stay.
+- Sentence capitals are off because abbreviations ("e.g. this") make them
+  guess wrong.
+- Quotes and dashes use only Windows ANSI characters, which SAM stores. The
+  quotes rule acts on each quote as it is typed, not at the word's end.
+
+**Left alone:** protected text, formula cells, words with digits, web and
+e-mail addresses, file paths, and a word the caret was moved into (only a
+word just typed is checked).
+
+**Undo.** A correction is its own undo step. Ctrl+Z straight after it puts
+back what was typed and keeps the space or punctuation; that word is not
+corrected again. A second Ctrl+Z undoes the typing as it does now. The status
+bar says what changed ("AutoCorrect: teh → the; Ctrl+Z to undo").
+
+**Where** (changed at approval: the user asked for its setup in
+Preferences). Preferences › AutoCorrect is its one home: a switch for the
+whole feature, the four rules, and the list (a filter, typed and replacement
+boxes, Add, and a Remove on each of the user's entries; built-in entries are
+switched off and on). Tools › AutoCorrect… opens Preferences at that page; a
+selected word is put in the typed box. There is no rail panel. Changes apply
+at once. The switches are kept in the settings and the user's changes to the
+list in a file beside them, never in the document. Adding from a
+misspelling's right-click menu is left for later.
+
+**With other features.** The glossary's Ctrl+K and complete-as-you-type are
+unchanged; a word that names a glossary record is not corrected. The spelling
+marks see the corrected word.
+
+**Work** (estimate: small to medium). The rules as a dependency-free module
+in `amipro-editing` with its own tests; a hook after a typed character on the
+page surface, working with the typing-run undo (SU4); the Preferences page
+and a help topic; scenarios `autocorrect`; typing speed measured before and after. The
+text-editor build is left without it. Physical check: typing feel, and
+Ctrl+Z after a correction.
+
+**Decided** (user, 2026-11-28): the defaults above; the feature on for a new
+installation.

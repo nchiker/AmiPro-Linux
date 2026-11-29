@@ -181,6 +181,8 @@ mod table_editing;
 #[cfg(feature = "page-surface")]
 mod table_formula;
 #[cfg(feature = "page-surface")]
+mod table_paste;
+#[cfg(feature = "page-surface")]
 mod table_properties;
 #[cfg(feature = "page-surface")]
 mod updates;
@@ -3680,6 +3682,22 @@ enum Message {
         session_id: u64,
         rtf: Option<import::ClipboardRtf>,
     },
+    /// Paste's look for a spreadsheet's HTML (`table_paste`), with the rich
+    /// text found before it.
+    #[cfg(feature = "page-surface")]
+    ClipboardHtml {
+        session_id: u64,
+        html: Option<table_paste::ClipboardHtml>,
+        rtf: Option<import::ClipboardRtf>,
+    },
+    /// The clipboard's text beside rich text pasted in a table: tabbed, it
+    /// fills the cells.
+    #[cfg(feature = "page-surface")]
+    ClipboardRichCells {
+        session_id: u64,
+        rtf: import::ClipboardRtf,
+        text: Option<String>,
+    },
     /// The Import Report's actions (IM8).
     #[cfg(feature = "page-surface")]
     ImportReport(import_report::ReportAction),
@@ -6365,18 +6383,49 @@ impl AmiProApp {
                     return Task::none();
                 };
                 self.active_session = index;
-                if rtf.is_some() && self.refuse_in_formula_cell() {
+                // In the main text rich text comes first; in a table, or
+                // without it, a spreadsheet's HTML (`UI_SPEC.md` §51).
+                return match rtf {
+                    Some(rtf) if self.table_at().is_none() => self.paste_rich_text(rtf),
+                    rtf => cosmic::iced::clipboard::read_data::<table_paste::ClipboardHtml>().map(
+                        move |html| {
+                            cosmic::Action::from(Message::ClipboardHtml {
+                                session_id,
+                                html,
+                                rtf: rtf.clone(),
+                            })
+                        },
+                    ),
+                };
+            }
+            #[cfg(feature = "page-surface")]
+            Message::ClipboardHtml {
+                session_id,
+                html,
+                rtf,
+            } => {
+                let Some(index) = self
+                    .sessions
+                    .iter()
+                    .position(|session| session.id == session_id)
+                else {
+                    return Task::none();
+                };
+                self.active_session = index;
+                if let Some(table) =
+                    html.and_then(|html| amipro_exchange::html_table::read(&html.0))
+                    && self.paste_html_table(&table)
+                {
                     return Task::none();
                 }
                 return match rtf {
-                    Some(rtf) => {
-                        let purpose = self.insert_purpose(true);
-                        self.start_import(
-                            import::Source::Clipboard(rtf.0),
-                            import::paste_options(),
-                            purpose,
-                        )
-                    }
+                    Some(rtf) => cosmic::iced::clipboard::read().map(move |text| {
+                        cosmic::Action::from(Message::ClipboardRichCells {
+                            session_id,
+                            rtf: rtf.clone(),
+                            text,
+                        })
+                    }),
                     None => cosmic::iced::clipboard::read().map(move |contents| {
                         cosmic::Action::from(Message::ClipboardRead {
                             command: CommandId::Paste,
@@ -6385,6 +6434,28 @@ impl AmiProApp {
                         })
                     }),
                 };
+            }
+            #[cfg(feature = "page-surface")]
+            Message::ClipboardRichCells {
+                session_id,
+                rtf,
+                text,
+            } => {
+                let Some(index) = self
+                    .sessions
+                    .iter()
+                    .position(|session| session.id == session_id)
+                else {
+                    return Task::none();
+                };
+                self.active_session = index;
+                if let Some(text) = text.filter(|text| text.contains('\t'))
+                    && self.table_at().is_some()
+                    && self.paste_cells(&text)
+                {
+                    return Task::none();
+                }
+                return self.paste_rich_text(rtf);
             }
             Message::Imported(result) => self.imported(*result),
             #[cfg(feature = "page-surface")]
@@ -8201,6 +8272,12 @@ impl AmiProApp {
                             return refused(self);
                         }
                         close(self);
+                        if format.kind() == Kind::Html
+                            && let Some(table) = amipro_exchange::html_table::read(&format.bytes)
+                            && self.paste_html_table(&table)
+                        {
+                            return Task::none();
+                        }
                         self.insert_clipboard_text(text);
                         Task::none()
                     }
@@ -12736,6 +12813,20 @@ impl AmiProApp {
         self.update_prototype(PrototypeAction::Delete);
         #[cfg(not(feature = "rich-editor-prototype"))]
         self.apply_standard_action(text_editor::Action::Edit(text_editor::Edit::Delete));
+    }
+
+    /// The clipboard's rich text pasted at the caret (IM12).
+    #[cfg(feature = "page-surface")]
+    fn paste_rich_text(&mut self, rtf: import::ClipboardRtf) -> Task<cosmic::Action<Message>> {
+        if self.refuse_in_formula_cell() {
+            return Task::none();
+        }
+        let purpose = self.insert_purpose(true);
+        self.start_import(
+            import::Source::Clipboard(rtf.0),
+            import::paste_options(),
+            purpose,
+        )
     }
 
     fn insert_clipboard_text(&mut self, contents: String) {

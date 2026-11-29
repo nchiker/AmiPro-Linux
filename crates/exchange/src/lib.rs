@@ -14,6 +14,7 @@
 pub mod build;
 pub mod docx;
 pub mod fields;
+pub mod html_table;
 pub mod import;
 pub mod losses;
 pub mod markdown;

@@ -33,11 +33,11 @@ work) is in `docs/HANDOFF_ARCHIVE.md`.
   warnings from Cargo). The measurement unit commit had broken this build;
   fixed in `172fb91`.
 - App Clippy (default) and fmt pass.
-- All features: last full run 813 pass at `07ccabb`'s code; since then only a
-  compile check (passes). Run `tools/verify.sh --release` before a release.
+- 0.1.4 release: `tools/verify.sh --release` passed all steps (core 831,
+  default 858, text editor 138, all features 865, both release builds).
 - AutoCorrect typing (release, README31): letters unchanged; keys ending a
   word about 0.1 ms slower at the median.
-- Corpus audit, release gate, and VM comparison were not run.
+- Corpus audit and VM comparison were not run.
 - Layer 3: nothing newly accepted.
 
 ## Physical checks pending (most important first)

@@ -27,7 +27,7 @@ pub struct SheetEntry {
 }
 
 impl SheetEntry {
-    fn read(path: PathBuf) -> Option<Self> {
+    pub(crate) fn read(path: PathBuf) -> Option<Self> {
         let bytes = std::fs::read(&path).ok()?;
         // A file that is not a style sheet is not listed.
         amipro_formats::read_style_sheet(&bytes, "x").ok()?;

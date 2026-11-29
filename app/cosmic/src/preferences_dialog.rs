@@ -11,6 +11,7 @@
 use std::path::PathBuf;
 
 use amipro_editing::autocorrect::{BUILT_IN, Replacements, Rules};
+use amipro_editing::proofing::spelling::SpellOptions;
 use cosmic::iced::Length;
 use cosmic::{Element, widget};
 
@@ -32,14 +33,16 @@ pub enum Page {
     General,
     Folders,
     View,
+    Proofing,
     AutoCorrect,
 }
 
 impl Page {
-    pub const ALL: [(Self, &'static str); 4] = [
+    pub const ALL: [(Self, &'static str); 5] = [
         (Self::General, "General"),
         (Self::Folders, "Folders"),
         (Self::View, "View"),
+        (Self::Proofing, "Proofing"),
         (Self::AutoCorrect, "AutoCorrect"),
     ];
 }
@@ -60,10 +63,11 @@ pub enum ViewSetting {
     FieldShading,
     Notes,
     Bookmarks,
+    OutlineStyles,
 }
 
 impl ViewSetting {
-    pub const ALL: [(Self, &'static str); 12] = [
+    pub const ALL: [(Self, &'static str); 13] = [
         (Self::Toolbar, "Toolbar"),
         (Self::Ruler, "Ruler"),
         (Self::VerticalRuler, "Vertical ruler"),
@@ -76,6 +80,7 @@ impl ViewSetting {
         (Self::FieldShading, "Field shading"),
         (Self::Notes, "Notes"),
         (Self::Bookmarks, "Bookmarks"),
+        (Self::OutlineStyles, "Use outline styles in Outline mode"),
     ];
 
     /// A part of the window (the rest are marks on the page).
@@ -185,6 +190,10 @@ pub enum AutoAction {
 #[derive(Clone, Debug, PartialEq)]
 pub enum PreferencesAction {
     AutoCorrect(AutoAction),
+    /// The paper of a plain new document.
+    Paper(u8),
+    /// A new document's language, by its place in Ami Pro's list.
+    DefaultLanguage(usize),
     Page(Page),
     /// Typed undo levels; a number in [`UNDO_LEVELS`] applies at once.
     UndoLevels(String),
@@ -224,6 +233,17 @@ pub enum PreferencesAction {
 
 /// What the pages show, read from the preferences.
 pub struct Shown<'a> {
+    pub paper: u8,
+    pub note_initials: &'a str,
+    pub note_colour: u32,
+    pub complete_glossary: bool,
+    pub glossary_file: &'a str,
+    /// The default language's locale, empty for the program's own.
+    pub default_language: &'a str,
+    pub spell_as_you_type: bool,
+    pub grammar_as_you_type: bool,
+    pub spell_options: SpellOptions,
+    pub grammar_options: u32,
     pub autocorrect: Rules,
     pub autocorrect_list: &'a Replacements,
     pub save_format: SaveFormat,
@@ -239,7 +259,7 @@ pub struct Shown<'a> {
     /// Folders from `AMIPRO_STYLES`, listed but not removable here.
     pub environment_folders: Vec<PathBuf>,
     /// In [`ViewSetting::ALL`]'s order.
-    pub view: [bool; 12],
+    pub view: [bool; 13],
     pub open_zoom: OpenZoom,
     /// The Custom zoom percentage in effect (the field may hold a typed
     /// number out of range).
@@ -346,6 +366,181 @@ fn recovery_interval_row<'a>(shown: &Shown<'_>) -> Element<'a, Message> {
         .into()
 }
 
+/// Paper for new documents: used when no default style sheet is found,
+/// whose page layout comes first.
+fn paper_row<'a>(shown: &Shown<'_>) -> Element<'a, Message> {
+    let mut buttons: Vec<Element<'a, Message>> = vec![
+        widget::text::body("Paper without a style sheet")
+            .width(Length::Fill)
+            .into(),
+    ];
+    for (paper, label) in [(1_u8, "Letter"), (4, "A4")] {
+        let button = if paper == shown.paper {
+            widget::button::suggested(label)
+        } else {
+            widget::button::standard(label)
+        };
+        buttons.push(
+            button
+                .on_press(send(PreferencesAction::Paper(paper)))
+                .into(),
+        );
+    }
+    widget::row::with_children(buttons)
+        .spacing(4)
+        .align_y(cosmic::iced::Alignment::Center)
+        .into()
+}
+
+/// The Notes panel's initials and colour, and the Glossary panel's
+/// completion switch: the same settings.
+#[cfg(feature = "page-surface")]
+fn notes_and_glossary<'a>(shown: &Shown<'_>) -> Vec<Element<'a, Message>> {
+    use crate::references_panel::{NOTE_COLOURS, ReferenceAction};
+    let mut colours: Vec<Element<'a, Message>> =
+        vec![widget::text::body("Note colour").width(Length::Fill).into()];
+    for colour in NOTE_COLOURS {
+        colours.push(crate::colour_control::swatch(
+            colour,
+            colour == shown.note_colour,
+            Message::References(ReferenceAction::NoteColour(colour)),
+        ));
+    }
+    vec![
+        widget::row::with_children(vec![
+            widget::text::body("Your initials on notes")
+                .width(Length::Fill)
+                .into(),
+            widget::text_input("Initials", shown.note_initials.to_owned())
+                .on_input(|text| Message::References(ReferenceAction::Initials(text)))
+                .width(80)
+                .into(),
+        ])
+        .spacing(8)
+        .align_y(cosmic::iced::Alignment::Center)
+        .into(),
+        widget::row::with_children(colours)
+            .spacing(2)
+            .align_y(cosmic::iced::Alignment::Center)
+            .into(),
+        toggle_row(
+            "Complete glossary names as you type",
+            shown.complete_glossary,
+            |on| Message::Glossary(crate::glossary_panel::GlossaryAction::Complete(on)),
+        ),
+    ]
+}
+
+/// The default language, and the Proofing panel's own switches.
+#[cfg(feature = "page-surface")]
+fn proofing_page<'a>(shown: &Shown<'a>) -> Vec<Element<'a, Message>> {
+    use crate::proofing_panel::{GrammarOption, ProofingAction, SpellOption};
+    use amipro_document::language::{AMI_PRO_LANGUAGES, ami_pro_number};
+    let names: Vec<&'static str> = AMI_PRO_LANGUAGES.iter().map(|(_, name, _)| *name).collect();
+    // No locale kept is American, the first.
+    let selected = if shown.default_language.is_empty() {
+        Some(0)
+    } else {
+        ami_pro_number(shown.default_language).and_then(|number| {
+            AMI_PRO_LANGUAGES
+                .iter()
+                .position(|(own, _, _)| *own == number)
+        })
+    };
+    let mut language: Vec<Element<'a, Message>> = vec![
+        widget::row::with_children(vec![
+            widget::text::body("Language of new documents")
+                .width(Length::Fill)
+                .into(),
+            widget::dropdown(names, selected, |index| {
+                send(PreferencesAction::DefaultLanguage(index))
+            })
+            .into(),
+        ])
+        .spacing(8)
+        .align_y(cosmic::iced::Alignment::Center)
+        .into(),
+    ];
+    if selected.is_none() {
+        language.push(widget::text::caption(format!("Now: {}", shown.default_language)).into());
+    }
+    let spell = |label: &'static str, which: SpellOption, on: bool| -> Element<'a, Message> {
+        widget::checkbox(on)
+            .label(label)
+            .on_toggle(move |on| Message::Proofing(ProofingAction::SpellOption(which, on)))
+            .into()
+    };
+    let grammar = |label: &'static str, which: GrammarOption| -> Element<'a, Message> {
+        widget::checkbox(shown.grammar_options & which.bit() != 0)
+            .label(label)
+            .on_toggle(move |on| Message::Proofing(ProofingAction::GrammarOption(which, on)))
+            .into()
+    };
+    let options = shown.spell_options;
+    vec![
+        section("Language", language),
+        section(
+            "Spelling",
+            vec![
+                toggle_row(
+                    "Check spelling as you type",
+                    shown.spell_as_you_type,
+                    |_| Message::Command(crate::command::CommandId::SpellAsYouType),
+                ),
+                spell(
+                    "Check from the beginning of the document",
+                    SpellOption::FromBeginning,
+                    options.from_beginning,
+                ),
+                spell(
+                    "Include other text streams",
+                    SpellOption::OtherStreams,
+                    options.other_streams,
+                ),
+                spell(
+                    "Check for repeated words",
+                    SpellOption::RepeatedWords,
+                    options.repeated_words,
+                ),
+                spell(
+                    "Check words with numbers",
+                    SpellOption::WordsWithNumbers,
+                    options.words_with_numbers,
+                ),
+                spell(
+                    "Check words with initial capitals",
+                    SpellOption::InitialCaps,
+                    options.initial_caps,
+                ),
+                spell(
+                    "Include user dictionary alternatives",
+                    SpellOption::UserAlternatives,
+                    options.user_alternatives,
+                ),
+            ],
+        ),
+        section(
+            "Grammar",
+            vec![
+                toggle_row(
+                    "Check grammar as you type",
+                    shown.grammar_as_you_type,
+                    |on| Message::Proofing(ProofingAction::GrammarAsYouType(on)),
+                ),
+                grammar("Show readability statistics", GrammarOption::Statistics),
+                grammar("Show explanations", GrammarOption::Explanations),
+                grammar("Check from the beginning", GrammarOption::FromBeginning),
+                grammar("Include other text streams", GrammarOption::OtherStreams),
+            ],
+        ),
+    ]
+}
+
+#[cfg(not(feature = "page-surface"))]
+fn proofing_page<'a>(_shown: &Shown<'a>) -> Vec<Element<'a, Message>> {
+    Vec::new()
+}
+
 /// Save new documents as: one button for each format Save As writes, on
 /// a row of their own under the label (beside it, the label was squeezed
 /// under the buttons).
@@ -401,7 +596,7 @@ fn general<'a>(state: &'a PreferencesState, shown: &Shown<'_>) -> Vec<Element<'a
             "New documents",
             vec![
                 widget::row::with_children(vec![
-                    widget::text::body("Style sheet File › New… selects first")
+                    widget::text::body("Default style sheet")
                         .width(Length::Fill)
                         .into(),
                     widget::text_input("_DEFAULT.STY", shown.default_sheet.to_owned())
@@ -412,6 +607,11 @@ fn general<'a>(state: &'a PreferencesState, shown: &Shown<'_>) -> Vec<Element<'a
                 .spacing(8)
                 .align_y(cosmic::iced::Alignment::Center)
                 .into(),
+                widget::text::caption(
+                    "New blank documents start from it; File › New… selects it until you use another sheet.",
+                )
+                .into(),
+                paper_row(shown),
                 save_format_row(shown),
             ],
         ),
@@ -433,6 +633,8 @@ fn general<'a>(state: &'a PreferencesState, shown: &Shown<'_>) -> Vec<Element<'a
                 ),
             ],
         ),
+        #[cfg(feature = "page-surface")]
+        section("Notes and glossary", notes_and_glossary(shown)),
         section(
             "Updates",
             vec![toggle_row(
@@ -592,7 +794,31 @@ fn folders<'a>(shown: &Shown<'_>) -> Vec<Element<'a, Message>> {
     vec![
         section("Documents", documents_rows),
         section("Style-sheet folders", styles_rows),
+        #[cfg(feature = "page-surface")]
+        section("Glossary data file", vec![glossary_row(shown)]),
     ]
+}
+
+/// The glossary's data file, as the Glossary panel's Open Data File….
+#[cfg(feature = "page-surface")]
+fn glossary_row<'a>(shown: &Shown<'_>) -> Element<'a, Message> {
+    let path = if shown.glossary_file.trim().is_empty() {
+        "None chosen"
+    } else {
+        shown.glossary_file
+    };
+    widget::list_column()
+        .add(folder_row(
+            path,
+            None,
+            Some(row_button(
+                "Choose…",
+                Some(Message::Glossary(
+                    crate::glossary_panel::GlossaryAction::ChooseFile,
+                )),
+            )),
+        ))
+        .into_element()
 }
 
 fn view_page<'a>(state: &'a PreferencesState, shown: &Shown<'_>) -> Vec<Element<'a, Message>> {
@@ -703,6 +929,7 @@ pub fn dialog<'a>(state: &'a PreferencesState, shown: &Shown<'a>) -> Element<'a,
         Page::General => general(state, shown),
         Page::Folders => folders(shown),
         Page::View => view_page(state, shown),
+        Page::Proofing => proofing_page(shown),
         Page::AutoCorrect => autocorrect_page(state, shown),
     };
     widget::dialog()

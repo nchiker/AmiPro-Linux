@@ -3589,3 +3589,9 @@ slower at the median (1.32/1.55/1.45 ms against 1.22/1.44/1.33 ms, round 2), p95
 over in places, worst 4.0 ms once. No glossary file was set. `tools/bench-ab.sh` measures only the text editor and
 the experimental editor (`Message::Edit`), so it says nothing about the page surface.
 
+## 2026-11-28: Preferences, missing settings and new documents (`UI_SPEC.md` §53; user: "yes, go with that plan")
+
+- Ctrl+N and the other blank documents ignored the default style sheet, though the help said it was used; only
+  Ctrl+N applied the default language. One path now (`blank_document.rs`); the first readable copy of the sheet.
+- Settings in Preferences are the same ones the panels and menus change (the same messages), not copies.
+

@@ -10,7 +10,7 @@ There are two ways to start a document: a blank one from the default style sheet
 
 ## A blank document
 
-**File › New Document** (Ctrl+N), or the plus button after the last tab, opens an empty document in a new tab. It uses the style sheet named in Preferences › General (`_DEFAULT.STY` unless you changed it).
+**File › New Document** (Ctrl+N), or the plus button after the last tab, opens an empty document in a new tab. It uses the style sheet named in Preferences › General (`_DEFAULT.STY` unless you changed it) when a style-sheet folder holds it, without any text the sheet carries; otherwise it is a plain document on Letter or A4 paper, as chosen there. It is in the language set in Preferences › Proofing. The program's first document is made the same way.
 
 ## From a style sheet
 

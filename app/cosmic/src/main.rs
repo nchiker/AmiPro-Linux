@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 #[cfg(feature = "page-surface")]
 mod autocorrect_commands;
+mod blank_document;
 #[cfg(feature = "page-surface")]
 mod character_dialogs;
 #[cfg(feature = "page-surface")]
@@ -2691,6 +2692,8 @@ struct Preferences {
     /// AutoCorrect's rules and the user's changes to its list (§52).
     autocorrect: amipro_editing::autocorrect::Rules,
     autocorrect_list: amipro_editing::autocorrect::Replacements,
+    /// The paper of a plain new document, as Ami Pro's code (§53).
+    paper: u8,
     /// Insert › Special Character…'s recent characters, newest first.
     recent_characters: Vec<char>,
     /// View › Custom Zoom's percentage (Ami Pro's `viewlevel`, default 91).
@@ -2780,6 +2783,7 @@ impl Default for Preferences {
             recent_sheets: Vec::new(),
             autocorrect: Default::default(),
             autocorrect_list: Default::default(),
+            paper: blank_document::LETTER,
             recent_characters: Vec::new(),
             custom_zoom: 91,
             open_zoom: preferences_dialog::OpenZoom::Custom,
@@ -3036,6 +3040,11 @@ impl Settings {
                 .map_or(defaults.autocorrect_list, |text| {
                     amipro_editing::autocorrect::Replacements::from_file(&text)
                 }),
+            paper: config
+                .get::<u8>("paper")
+                .ok()
+                .filter(|paper| [blank_document::LETTER, blank_document::A4].contains(paper))
+                .unwrap_or(defaults.paper),
             recent_sheets: config
                 .get::<Vec<String>>("recent_sheets")
                 .unwrap_or(defaults.recent_sheets),
@@ -3188,6 +3197,7 @@ impl Settings {
             ],
         )?;
         transaction.set("autocorrect_list", preferences.autocorrect_list.to_file())?;
+        transaction.set("paper", preferences.paper)?;
         transaction.set("custom_zoom", preferences.custom_zoom)?;
         transaction.set("open_zoom", preferences.open_zoom.key().to_owned())?;
         transaction.set("tabs_returns", preferences.tabs_returns)?;
@@ -4012,13 +4022,6 @@ impl cosmic::Application for AmiProApp {
     }
 
     fn init(core: cosmic::Core, flags: Self::Flags) -> (Self, Task<cosmic::Action<Message>>) {
-        let document = new_document();
-        let session = DocumentSession::new(
-            1,
-            document,
-            DocumentLocation::Untitled,
-            "Ready — native format; SAM/STY import is read-only".into(),
-        );
         let (settings, preferences, styles_visible) =
             cosmic::cosmic_config::Config::new(APP_ID, SETTINGS_VERSION)
                 .ok()
@@ -4041,7 +4044,7 @@ impl cosmic::Application for AmiProApp {
             },
             #[cfg(feature = "page-surface")]
             field_variables: std::collections::BTreeMap::new(),
-            sessions: vec![session],
+            sessions: Vec::new(),
             tab_model: segmented_button::SingleSelectModel::default(),
             active_session: 0,
             next_session_id: 2,
@@ -4099,6 +4102,13 @@ impl cosmic::Application for AmiProApp {
             #[cfg(feature = "page-surface")]
             page_surface: true,
         };
+        // The first tab, once the settings say what a new document is.
+        application.sessions.push(DocumentSession::new(
+            1,
+            application.blank_document(),
+            DocumentLocation::Untitled,
+            "Ready — native format; SAM/STY import is read-only".into(),
+        ));
         #[cfg(feature = "page-surface")]
         application.sync_opening_zoom();
         application.sync_tab_model();
@@ -5014,9 +5024,22 @@ impl cosmic::Application for AmiProApp {
                     self.preferences.field_shading,
                     self.preferences.show_notes,
                     self.preferences.show_bookmarks,
+                    self.preferences.outline_styles,
                 ],
                 open_zoom: self.preferences.open_zoom,
                 custom_zoom: self.preferences.custom_zoom,
+                paper: self.preferences.paper,
+                note_initials: &self.preferences.note_initials,
+                note_colour: self.preferences.note_colour,
+                complete_glossary: self.preferences.complete_glossary,
+                glossary_file: &self.preferences.glossary_file,
+                default_language: &self.preferences.default_language,
+                spell_as_you_type: self.preferences.spell_as_you_type,
+                grammar_as_you_type: self.preferences.grammar_as_you_type,
+                spell_options: amipro_editing::proofing::spelling::SpellOptions::from_bits(
+                    self.preferences.spell_options,
+                ),
+                grammar_options: self.preferences.grammar_options,
                 autocorrect: self.preferences.autocorrect,
                 autocorrect_list: &self.preferences.autocorrect_list,
                 #[cfg(feature = "page-surface")]
@@ -5615,7 +5638,7 @@ impl AmiProApp {
             return;
         };
         if let Err(error) = settings.save(&self.preferences, self.styles_visible) {
-            self.status = format!("The toolbar settings could not be saved: {error}");
+            self.status = format!("The settings could not be saved: {error}");
         }
     }
 
@@ -12036,15 +12059,8 @@ impl AmiProApp {
         }
         match command {
             CommandId::NewDocument => {
-                let mut document = new_document();
+                let mut document = self.blank_document();
                 document.title = next_untitled_title(&self.sessions);
-                // The default language for new documents (Ami Pro's
-                // `dictlang`; SP6).
-                if !self.preferences.default_language.is_empty() {
-                    document.set_language(amipro_document::Language::from_locale(
-                        &self.preferences.default_language,
-                    ));
-                }
                 let session = DocumentSession::new(
                     self.next_session_id,
                     document,
@@ -13018,7 +13034,7 @@ impl AmiProApp {
         if self.sessions.is_empty() {
             let session = DocumentSession::new(
                 self.next_session_id,
-                new_document(),
+                self.blank_document(),
                 DocumentLocation::Untitled,
                 "New document".into(),
             );
@@ -13206,6 +13222,20 @@ impl AmiProApp {
         }
         let line = self.editor.cursor().position.line;
         self.document.paragraphs().get(line).cloned()
+    }
+
+    /// A blank new document (`blank_document`).
+    fn blank_document(&self) -> Document {
+        blank_document::blank_document(&self.style_folders(), &self.preferences)
+    }
+
+    /// Where Save as a Style Sheet starts: the first style-sheet folder
+    /// there is, else the document's folder, else Documents.
+    fn style_sheet_start_folder(&self) -> Option<PathBuf> {
+        self.style_folders()
+            .into_iter()
+            .find(|folder| folder.is_dir())
+            .or_else(|| self.start_folder())
     }
 
     /// The style-sheet folders: `AMIPRO_STYLES`'s, then the remembered
@@ -15191,14 +15221,7 @@ impl AmiProApp {
     ) -> Task<cosmic::Action<Message>> {
         let session_id = self.id;
         let suggested_name = suggested_style_sheet_name(&self.location, &self.document);
-        let starting_directory = std::env::var_os("AMIPRO_STYLES")
-            .and_then(|paths| std::env::split_paths(&paths).next())
-            .or_else(|| match &self.location {
-                DocumentLocation::LegacySource(path)
-                | DocumentLocation::Sam(path)
-                | DocumentLocation::Native(path) => path.parent().map(PathBuf::from),
-                DocumentLocation::Untitled => None,
-            });
+        let starting_directory = self.style_sheet_start_folder();
         cosmic::task::future(async move {
             let filter = FileFilter::new("Ami Pro style sheets")
                 .glob("*.sty")
@@ -15319,6 +15342,18 @@ impl AmiProApp {
             A::KeepRecovery(on) => self.preferences.keep_recovery = on,
             A::RecoveryMinutes(minutes) => self.preferences.recovery_minutes = minutes,
             A::DefaultSheet(name) => self.preferences.default_sheet = name,
+            A::Paper(paper) => self.preferences.paper = paper,
+            A::DefaultLanguage(index) => {
+                use amipro_document::language::{AMERICAN, AMI_PRO_LANGUAGES};
+                if let Some((number, _, locale)) = AMI_PRO_LANGUAGES.get(index) {
+                    // American is the program's own default: nothing kept.
+                    self.preferences.default_language = if *number == AMERICAN {
+                        String::new()
+                    } else {
+                        (*locale).to_owned()
+                    };
+                }
+            }
             A::AutoCorrect(action) => {
                 use preferences_dialog::AutoAction;
                 let list = &mut self.preferences.autocorrect_list;
@@ -15422,6 +15457,9 @@ impl AmiProApp {
                     }
                     ViewSetting::TableAddresses => {
                         (self.preferences.table_addresses, CommandId::TableAddresses)
+                    }
+                    ViewSetting::OutlineStyles => {
+                        (self.preferences.outline_styles, CommandId::UseOutlineStyles)
                     }
                 };
                 if shown != on {

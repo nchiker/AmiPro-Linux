@@ -58,6 +58,7 @@ mod output;
 mod page_layout;
 mod pictures;
 mod preferences;
+mod preferences_settings;
 mod proofing;
 mod references;
 mod selecting;

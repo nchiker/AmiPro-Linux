@@ -6172,3 +6172,35 @@ Ctrl+Z after a correction.
 
 **Decided** (user, 2026-11-28): the defaults above; the feature on for a new
 installation.
+
+## 53. Preferences: missing settings, new documents, units — plan approved by the user 2026-11-28
+
+The user approved the plan from the audit of settings missing from
+Preferences ("yes, go with that plan"). The details below are the choices
+made while building it; any can be changed.
+
+**Bugs.**
+- Every blank new document (File › New Document, Ctrl+N, the tab bar's plus,
+  the window's first document, and the one that replaces the last tab closed)
+  is made one way: on the default style sheet when it is found in the style
+  folders (styles and page layout, without its contents), else plain; in the
+  default language.
+- The default sheet's label says what it does: new blank documents start from
+  it, and File › New… selects it until another sheet has been used.
+- Save as a Style Sheet starts in the first style folder (AMIPRO_STYLES's or
+  a remembered one), else the document's folder, else Documents.
+- A preference that cannot be saved says "The settings could not be saved".
+
+**Settings added** (each keeps its present control as a shortcut to the same
+setting): General: note initials and colour, complete glossary names as you
+type. A Proofing page: default language, check spelling as you type, check
+grammar as you type, and the Spell Check and Grammar Check options. Folders:
+the glossary data file. View: Use Outline Styles.
+
+**Paper size** (General, New documents): Letter or A4 for a plain new
+document. A default style sheet's page layout comes first.
+
+**Measurement unit** (General): inches (default) or centimetres. Lengths in
+dialogs, panels, and the rulers are shown in it, and a number typed without a
+unit is read in it; in, ", cm, mm, and pt still work. Documents store lengths
+as before, so files do not change.

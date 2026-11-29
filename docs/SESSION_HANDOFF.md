@@ -1,7 +1,8 @@
 # Session Handoff
 
 **Updated:** 2026-11-29, after pasting a spreadsheet, AutoCorrect, the
-Preferences work, the measurement unit, and the test cleanup.
+Preferences work, the measurement unit, the test cleanup,
+release 0.1.4, and the release-step changes.
 `PROJECT_PLAN.md` is authoritative for sequencing. The previous handoff (UI
 work) is in `docs/HANDOFF_ARCHIVE.md`.
 
@@ -17,11 +18,25 @@ work) is in `docs/HANDOFF_ARCHIVE.md`.
   ignored the style folders; the save error named the toolbar.
 - Measurement unit: inches or centimetres.
 - Tests: routine app checks are the normal build only (user, 2026-11-28); the
-  text editor and all features run with `tools/verify.sh --release`. Seven
+  text editor and all features were left to the release check (changed
+  2026-11-29, below). Seven
   duplicates removed, nine empty screenshot tests ignored, dependencies at
   opt-level 2 in dev builds, faster click sweeps, no spelling pause, one shared
   grammar checker, `main.rs`'s tests moved to modules, `tools/bench-ab.sh`
   times the page editor. The five ideas of 2026-11-25 are done.
+
+## Release (2026-11-29)
+
+- 0.1.4 is published (GitHub Releases); the public package's checksum was
+  checked. The agent did not install it (0.1.3 was installed at the release):
+  updating with Help > Check for Updates… is also its first install test.
+- Since then (`6abb780`, not in 0.1.4): `tools/verify.sh --release` checks only
+  what ships (it passed: core 831, default 858, release build); the text editor
+  and all features are `--all-builds` (not run since the change). Releases are
+  built with `tools/build-release.sh` (about 25 minutes from nothing at `-j1`),
+  which keeps local folder paths out of the program; `tools/release.sh` refuses
+  a binary holding them. Releases up to 0.1.4 hold them; the package's
+  maintainer field is unchanged.
 
 ## Checked (code at `172fb91`, `AMIPRO_STYLES` unset)
 
@@ -41,6 +56,8 @@ work) is in `docs/HANDOFF_ARCHIVE.md`.
 - Layer 3: nothing newly accepted.
 
 ## Physical checks pending (most important first)
+
+Update to 0.1.4 first.
 
 1. Copy cells in Gridcraft; paste in the text and in a table.
 2. AutoCorrect while typing: "teh ", Ctrl+Z; anything it changes that it

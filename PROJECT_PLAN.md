@@ -362,7 +362,7 @@ The user: colour selection "more like modern color selectors. Easier to choose w
   - **Playbook** (2026-10-18, at the user's request): `docs/PHASE5_PLAYBOOK.md` groups these into seven playbooks in `docs/playbooks/` (Graphics, Tables, Fields and references, Proofing, Output and exchange, Merge and templates, Views and commands), with Ami Pro 3.1's verified inventory, the recipe every run follows, and a queue of 23 straight runs, starting with pictures (F4). Any item may be improved on or extended with logical functions, and whatever format is chosen for export is also imported, in the run after it (user, 2026-10-18).
 - [ ] Outline mode (user's guide ch. 11; user decision 2026-10-17): the outline view with level icons, collapse and expand, moving sections. (Levels, Promote and Demote, outline numbering, and Quick Numbering were pulled forward into the outline levels run, 2026-10-17.)
 - [x] (done 2026-11-06, awaiting the physical check) After run B (user, 2026-11-05; `DECISIONS.md` DF1, MD1–MD3): a Documents folder in Preferences › Folders where the file choosers start, and Markdown (CommonMark + GFM) opened, inserted, exported, and saved as an exchange format.
-- [x] Implement print/PDF from shared layout output; expand parity tests (the print-pdf run, 2026-10-20; physical check pending).
+- [x] Implement print/PDF from shared layout output; expand parity tests (the print-pdf run, 2026-10-20; physical check passed 2026-10-20).
 - [x] If possible add RTF export or DOC/DOCX whichever is most feasible (queue runs 6 and 7): export DONE 2026-10-20 (DOCX, ODT, RTF, text); import DONE 2026-10-24 (the same four formats).
   **Exit:** Each verified feature has evidence and passing acceptance checks.
 

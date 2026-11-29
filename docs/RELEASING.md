@@ -16,6 +16,10 @@ program as an error and never installed. Pre-releases are not offered
 
 ## Steps
 
+Before step 1, run `tools/verify.sh --release` (with `AMIPRO_STYLES` unset). It
+runs the checks routine work leaves out: the text editor
+(`--no-default-features`) and all features.
+
 1. Set `version` in `app/cosmic/Cargo.toml` to `X.Y.Z`, update the lock file
    (`cargo build --release -j1` in `app/cosmic` does), commit.
 2. Build the binary: `cd app/cosmic && cargo build --release -j1`.

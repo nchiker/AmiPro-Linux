@@ -59,7 +59,7 @@ No top-level `src/`. A dependency-free core Cargo workspace (edition 2024) plus 
 - Master and merge: `master*.rs`, `merge*.rs`, `data_file.rs`, `envelope_panel.rs`.
 - Tests, prototypes: `page_surface_app_tests.rs` (`Runtime` harness), `scenario_tests/`, `layout_comparison.rs`, `document_highlighter.rs`, `rich_*.rs` (not default).
 
-Builds: normal (page surface), `--no-default-features` (text editor), `rich-editor-prototype`.
+Builds: normal (page surface), `--no-default-features` (text editor; unmaintained, tested only before releases with `tools/verify.sh --release`; user, 2026-11-28), `rich-editor-prototype`.
 
 ## Build and test
 
@@ -67,15 +67,15 @@ Builds: normal (page surface), `--no-default-features` (text editor), `rich-edit
 cargo test --workspace --offline                                              # core
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --offline --manifest-path app/cosmic/Cargo.toml                    # normal build
-cargo test --offline --no-default-features --manifest-path app/cosmic/Cargo.toml   # text editor
-cargo test --offline --all-features --manifest-path app/cosmic/Cargo.toml
+cargo test --offline --no-default-features --manifest-path app/cosmic/Cargo.toml   # text editor: before releases only
+cargo test --offline --all-features --manifest-path app/cosmic/Cargo.toml     # before releases, or after changing rich_*.rs
 cargo test --offline --manifest-path app/cosmic/Cargo.toml scenarios::        # the scenario suite (about 35 s in debug)
-cargo clippy --offline --manifest-path app/cosmic/Cargo.toml --all-features --all-targets -- -D warnings
+cargo clippy --offline --manifest-path app/cosmic/Cargo.toml --all-targets -- -D warnings   # --all-features before releases
 cargo run --offline --manifest-path app/cosmic/Cargo.toml                     # the app
 ```
 
 - Last counts (2026-11-25): core 802 (+30 ignored); COSMIC 784 default, 137 text editor, 791 all features (88, 9, 88 ignored). A full default or all-features app run takes about 10–11 minutes in debug (over the 10-minute foreground limit: run it in the background). Core and app Clippy pass. `tools/test-changed.sh` runs only the affected tests. Run the test steps with `AMIPRO_STYLES` unset (the style-sheet tests count sheets); set it for corpus and layout runs only.
-- `tools/verify.sh [--quick] [--release] [--corpus]`: fmt, Clippy, tests (logs in `target/verify/`). `tools/corpus.sh`: corpus audit. `tools/bench-ab.sh BASE_REV [ROUNDS]`: release A/B.
+- `tools/verify.sh [--quick] [--release] [--corpus]`: fmt, Clippy, tests (logs in `target/verify/`; the text editor and all-features builds only with `--release`; routine checks are the core and the normal app build; user, 2026-11-28). `tools/corpus.sh`: corpus audit. `tools/bench-ab.sh BASE_REV [ROUNDS]`: release A/B.
 - The ignored twin, benchmark, census, and comparison commands are in `docs/TEST_COMMANDS.md`.
 - Benchmark caution: the host runs other workloads (governor `powersave`); compare with interleaved A/B runs, not old numbers.
 

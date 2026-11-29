@@ -13,6 +13,8 @@
 #                                 app consumes the change
 #   app/cosmic/src/<m>.rs      -> app tests filtered by `<m>::` (and the family
 #                                 prefix, e.g. table_*.rs -> `table_`)
+#   app/cosmic/src/rich_*.rs   -> the all-features run as well (the
+#                                 experimental editor is in no other build)
 #   app/cosmic/src/scenario_tests/<m>.rs -> `scenarios::<m>` only
 #   shared app files (main.rs, command.rs, chrome.rs, page_surface*.rs,
 #   page_layout.rs, Cargo.*, build.rs, help/)  -> full app run
@@ -34,7 +36,8 @@ unset AMIPRO_STYLES
 app=app/cosmic/Cargo.toml
 files=$( { git diff --name-only "$base" --; git ls-files --others --exclude-standard; } | sort -u)
 
-core_all=0 core_pkgs="" app_full=0 app_filters="" scen=""
+core_all=0 core_pkgs="" app_full=0 app_filters="" scen="" rich=0
+for f in $files; do case $f in app/cosmic/src/rich_*.rs) rich=1 ;; esac; done
 add() { case " $2 " in *" $1 "*) echo "$2" ;; *) echo "$2 $1" ;; esac; }
 for f in $files; do
 	case $f in
@@ -75,5 +78,6 @@ elif [ -n "$app_filters$scen" ]; then
 	# shellcheck disable=SC2086
 	run cargo test --offline --manifest-path "$app" -- $app_filters $scen || rc=1
 fi
+[ "$rich" = 1 ] && { run cargo test --offline --all-features --manifest-path "$app" || rc=1; }
 [ -z "$core_pkgs$app_filters$scen" ] && [ "$core_all" = 0 ] && [ "$app_full" = 0 ] && echo "nothing to test"
 exit $rc

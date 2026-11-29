@@ -3,11 +3,12 @@
 #
 # Usage: tools/verify.sh [--quick] [--release] [--corpus]
 #   (default)  fmt, strict Clippy, and tests for the core workspace and for
-#              the COSMIC app: default (the page surface), the text editor
-#              (`--no-default-features`), and all features.
+#              the COSMIC app's normal build (the page surface).
 #   --quick    the core workspace only.
 #   --release  also `--locked --release` builds of the app (default and all
-#              features).
+#              features), and Clippy and tests for the other two builds, run
+#              only before releases: the text editor
+#              (`--no-default-features`) and all features.
 #   --corpus   also the private corpus audit (tools/corpus.sh).
 #
 # Full logs are in target/verify/. The exit status is non-zero if any step
@@ -55,13 +56,13 @@ step core-test cargo test --offline --workspace
 if [ "$quick" = 0 ]; then
 	step app-fmt cargo fmt --manifest-path "$app" -- --check
 	step app-clippy cargo clippy --offline --manifest-path "$app" --all-targets -- -D warnings
-	step app-clippy-text cargo clippy --offline --manifest-path "$app" --no-default-features --all-targets -- -D warnings
-	step app-clippy-all cargo clippy --offline --manifest-path "$app" --all-features --all-targets -- -D warnings
 	step app-test cargo test --offline --manifest-path "$app"
-	step app-test-text cargo test --offline --no-default-features --manifest-path "$app"
-	step app-test-all cargo test --offline --all-features --manifest-path "$app"
 fi
 if [ "$release" = 1 ]; then
+	step app-clippy-text cargo clippy --offline --manifest-path "$app" --no-default-features --all-targets -- -D warnings
+	step app-test-text cargo test --offline --no-default-features --manifest-path "$app"
+	step app-clippy-all cargo clippy --offline --manifest-path "$app" --all-features --all-targets -- -D warnings
+	step app-test-all cargo test --offline --all-features --manifest-path "$app"
 	step app-release cargo build --offline --locked --release --manifest-path "$app"
 	step app-release-all cargo build --offline --locked --release --all-features --manifest-path "$app"
 fi

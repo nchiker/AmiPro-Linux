@@ -37,6 +37,15 @@ feature is in `FEATURE_PARITY.md`; this page is the user-facing summary.
   not give Ami Pro's "DDE" and "too large" refusals.
 - Merge: Ami Pro's odd date parsing results, and dBASE memo fields.
 
+## AutoCorrect
+
+- A word is checked when its ending punctuation is typed, so the first part
+  of an address typed without "www" or a path (such as `teh.com`) is checked
+  at the full stop; Ctrl+Z puts it back.
+- A word closed by a quote mark before the space is not checked.
+- The built-in list is short and for English only; it is not Ami Pro's or
+  Word Pro's.
+
 ## Pasting from a spreadsheet
 
 - A new table comes from a clipboard whose HTML is one table (or whose rich

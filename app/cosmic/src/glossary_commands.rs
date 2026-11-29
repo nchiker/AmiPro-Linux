@@ -142,7 +142,7 @@ impl AmiProApp {
     }
 
     /// The record named `name` as a document to insert.
-    fn glossary_record(&self, name: &str) -> Option<Document> {
+    pub(crate) fn glossary_record(&self, name: &str) -> Option<Document> {
         let (bytes, glossary) = self.read_glossary_file().ok()?;
         let record = glossary.find(name)?;
         record_document(&bytes, record)

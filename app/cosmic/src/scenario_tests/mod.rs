@@ -34,6 +34,7 @@ use amipro_formats::roundtrip::{Fact, describe};
 
 use super::*;
 
+mod autocorrect;
 mod commands;
 mod contents;
 mod crash_recovery;

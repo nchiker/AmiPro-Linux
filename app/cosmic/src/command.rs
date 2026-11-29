@@ -314,6 +314,7 @@ pub enum CommandId {
     /// Tools › Image Processing… (DO.5, OD8): Frame Properties › Picture ›
     /// Image for the selected bitmap.
     ImageProcessing,
+    AutoCorrect,
     /// Tools › Charting… (DO.8, OD3 to OD6): the Chart panel for a chart,
     /// or a new chart in the selected empty frame, an empty table cell, or
     /// a new frame.
@@ -1456,6 +1457,13 @@ pub const COMMANDS: &[CommandMetadata] = &[
         CommandId::PasteSpecial,
         "Paste Special…",
         MenuRoot::Edit,
+        None,
+        EnableRule::HasDocument,
+    ),
+    page_surface_command(
+        CommandId::AutoCorrect,
+        "AutoCorrect…",
+        MenuRoot::Tools,
         None,
         EnableRule::HasDocument,
     ),
@@ -2694,6 +2702,7 @@ const TOOLS_MENU: &[MenuSlot] = &[
     Item(C::ReadabilityStatistics),
     Item(C::WordCount),
     Item(C::Language),
+    Item(C::AutoCorrect),
     Divider,
     Item(C::Sort),
     Divider,
@@ -3048,6 +3057,7 @@ mod tests {
                 C::ReadabilityStatistics,
                 C::WordCount,
                 C::Language,
+                C::AutoCorrect,
                 C::Sort,
                 C::Charting,
                 C::ChartFromTable,

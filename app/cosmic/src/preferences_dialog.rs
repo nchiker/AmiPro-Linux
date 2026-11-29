@@ -10,6 +10,7 @@
 
 use std::path::PathBuf;
 
+use amipro_editing::autocorrect::{BUILT_IN, Replacements, Rules};
 use cosmic::iced::Length;
 use cosmic::{Element, widget};
 
@@ -31,13 +32,15 @@ pub enum Page {
     General,
     Folders,
     View,
+    AutoCorrect,
 }
 
 impl Page {
-    pub const ALL: [(Self, &'static str); 3] = [
+    pub const ALL: [(Self, &'static str); 4] = [
         (Self::General, "General"),
         (Self::Folders, "Folders"),
         (Self::View, "View"),
+        (Self::AutoCorrect, "AutoCorrect"),
     ];
 }
 
@@ -149,10 +152,39 @@ pub struct PreferencesState {
     pub undo_levels: String,
     pub recent_files: String,
     pub custom_zoom: String,
+    /// The AutoCorrect page's boxes, and why the entry was not added.
+    pub auto_filter: String,
+    pub auto_typed: String,
+    pub auto_replacement: String,
+    pub auto_problem: Option<&'static str>,
+}
+
+impl PreferencesState {
+    /// Whether an AutoCorrect entry is typed, which Enter adds.
+    pub fn adding_entry(&self) -> bool {
+        self.page == Page::AutoCorrect
+            && !self.auto_typed.is_empty()
+            && !self.auto_replacement.is_empty()
+    }
+}
+
+/// A change on the AutoCorrect page.
+#[derive(Clone, Debug, PartialEq)]
+pub enum AutoAction {
+    Rules(Rules),
+    Filter(String),
+    Typed(String),
+    Replacement(String),
+    Add,
+    /// One of the user's entries taken out.
+    Remove(String),
+    /// A built-in entry switched on or off.
+    BuiltIn(String, bool),
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum PreferencesAction {
+    AutoCorrect(AutoAction),
     Page(Page),
     /// Typed undo levels; a number in [`UNDO_LEVELS`] applies at once.
     UndoLevels(String),
@@ -192,6 +224,8 @@ pub enum PreferencesAction {
 
 /// What the pages show, read from the preferences.
 pub struct Shown<'a> {
+    pub autocorrect: Rules,
+    pub autocorrect_list: &'a Replacements,
     pub save_format: SaveFormat,
     pub keep_backup: bool,
     pub check_updates: bool,
@@ -648,7 +682,7 @@ fn view_page<'a>(state: &'a PreferencesState, shown: &Shown<'_>) -> Vec<Element<
     page
 }
 
-pub fn dialog<'a>(state: &'a PreferencesState, shown: &Shown<'_>) -> Element<'a, Message> {
+pub fn dialog<'a>(state: &'a PreferencesState, shown: &Shown<'a>) -> Element<'a, Message> {
     let tabs = widget::row::with_children(
         Page::ALL
             .iter()
@@ -669,6 +703,7 @@ pub fn dialog<'a>(state: &'a PreferencesState, shown: &Shown<'_>) -> Element<'a,
         Page::General => general(state, shown),
         Page::Folders => folders(shown),
         Page::View => view_page(state, shown),
+        Page::AutoCorrect => autocorrect_page(state, shown),
     };
     widget::dialog()
         .title("Preferences")
@@ -693,6 +728,173 @@ pub fn dialog<'a>(state: &'a PreferencesState, shown: &Shown<'_>) -> Element<'a,
         )
         .primary_action(widget::button::suggested("Close").on_press(send(PreferencesAction::Close)))
         .into()
+}
+
+fn auto(action: AutoAction) -> Message {
+    send(PreferencesAction::AutoCorrect(action))
+}
+
+/// A rule's switch: its name, an example, and what it sets.
+fn rule_row<'a>(
+    label: &'static str,
+    on: bool,
+    usable: bool,
+    with: impl Fn(bool) -> Rules + 'a,
+) -> Element<'a, Message> {
+    let mut toggler = widget::toggler(on);
+    if usable {
+        toggler = toggler.on_toggle(move |on| auto(AutoAction::Rules(with(on))));
+    }
+    widget::row::with_children(vec![
+        widget::text::body(label).width(Length::Fill).into(),
+        toggler.into(),
+    ])
+    .spacing(8)
+    .align_y(cosmic::iced::Alignment::Center)
+    .into()
+}
+
+/// One replacement in the list: the word, its replacement, and Remove for
+/// the user's or a switch for a built-in one.
+fn entry_row<'a>(
+    typed: &str,
+    replacement: &str,
+    control: Element<'a, Message>,
+) -> Element<'a, Message> {
+    widget::row::with_children(vec![
+        widget::text::body(typed.to_owned())
+            .width(Length::FillPortion(2))
+            .into(),
+        widget::text::body(format!("→ {replacement}"))
+            .width(Length::FillPortion(3))
+            .into(),
+        control,
+    ])
+    .spacing(8)
+    .align_y(cosmic::iced::Alignment::Center)
+    .into()
+}
+
+/// Whether the list's filter lets an entry through.
+pub fn filtered(filter: &str, typed: &str, replacement: &str) -> bool {
+    let filter = filter.trim().to_lowercase();
+    filter.is_empty()
+        || typed.to_lowercase().contains(&filter)
+        || replacement.to_lowercase().contains(&filter)
+}
+
+fn autocorrect_page<'a>(
+    state: &'a PreferencesState,
+    shown: &Shown<'a>,
+) -> Vec<Element<'a, Message>> {
+    let rules = shown.autocorrect;
+    let on = rules.enabled;
+    let switches = section(
+        "As you type",
+        vec![
+            rule_row("AutoCorrect", on, true, move |enabled| Rules {
+                enabled,
+                ..rules
+            }),
+            rule_row(
+                "Replace from the list (teh → the)",
+                rules.replace,
+                on,
+                move |replace| Rules { replace, ..rules },
+            ),
+            rule_row(
+                "Fix two capitals (THe → The)",
+                rules.two_capitals,
+                on,
+                move |two_capitals| Rules {
+                    two_capitals,
+                    ..rules
+                },
+            ),
+            rule_row(
+                "Start sentences with a capital",
+                rules.sentence_capital,
+                on,
+                move |sentence_capital| Rules {
+                    sentence_capital,
+                    ..rules
+                },
+            ),
+            rule_row(
+                "Curly quotes and dashes (-- → —)",
+                rules.quotes,
+                on,
+                move |quotes| Rules { quotes, ..rules },
+            ),
+        ],
+    );
+    let mut entry = vec![
+        widget::row::with_children(vec![
+            widget::text_input("Replace", state.auto_typed.clone())
+                .on_input(|text| auto(AutoAction::Typed(text)))
+                .on_submit(|_| auto(AutoAction::Add))
+                .width(Length::FillPortion(2))
+                .into(),
+            widget::text_input("With", state.auto_replacement.clone())
+                .on_input(|text| auto(AutoAction::Replacement(text)))
+                .on_submit(|_| auto(AutoAction::Add))
+                .width(Length::FillPortion(3))
+                .into(),
+            widget::button::standard("Add")
+                .on_press(auto(AutoAction::Add))
+                .into(),
+        ])
+        .spacing(8)
+        .align_y(cosmic::iced::Alignment::Center)
+        .into(),
+    ];
+    if let Some(problem) = state.auto_problem {
+        entry.push(widget::text::caption(problem).into());
+    }
+    entry.push(
+        widget::text_input("Find in the list", state.auto_filter.clone())
+            .on_input(|text| auto(AutoAction::Filter(text)))
+            .into(),
+    );
+    let list = shown.autocorrect_list;
+    // The user's own first, then the built-in ones for English.
+    let mut rows: Vec<Element<'a, Message>> = list
+        .own
+        .iter()
+        .filter(|(typed, replacement)| filtered(&state.auto_filter, typed, replacement))
+        .map(|(typed, replacement)| {
+            entry_row(
+                typed,
+                replacement,
+                row_button("Remove", Some(auto(AutoAction::Remove(typed.clone())))),
+            )
+        })
+        .collect();
+    rows.extend(
+        BUILT_IN
+            .iter()
+            .filter(|(typed, replacement)| filtered(&state.auto_filter, typed, replacement))
+            .map(|&(typed, replacement)| {
+                entry_row(
+                    typed,
+                    replacement,
+                    widget::toggler(!list.off.contains(typed))
+                        .on_toggle(move |on| auto(AutoAction::BuiltIn(typed.to_owned(), on)))
+                        .into(),
+                )
+            }),
+    );
+    if rows.is_empty() {
+        rows.push(widget::text::caption("No entry matches.").into());
+    }
+    entry.push(
+        widget::text::caption(
+            "Your entries come first and work in every language; the built-in ones are for English.",
+        )
+        .into(),
+    );
+    entry.push(widget::column::with_children(rows).spacing(6).into());
+    vec![switches, section("Replacements", entry)]
 }
 
 /// Recent files, newest first: `path` goes to the top, once, and the list

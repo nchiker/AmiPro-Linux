@@ -4,6 +4,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 #[cfg(feature = "page-surface")]
+mod autocorrect_commands;
+#[cfg(feature = "page-surface")]
 mod character_dialogs;
 #[cfg(feature = "page-surface")]
 mod chart_commands;
@@ -548,6 +550,9 @@ struct DocumentSession {
     /// The run of typing the last key press made or joined (SU4).
     #[cfg(feature = "page-surface")]
     typing_run: Option<TypingRun>,
+    /// The text just typed, which AutoCorrect may put right (§52).
+    #[cfg(feature = "page-surface")]
+    typed_span: Option<autocorrect_commands::TypedSpan>,
     /// The table cell the caret edited and may still be in: when the caret
     /// leaves it, a number typed there is rewritten as Ami Pro stores it
     /// (TD.5, `rewrite_number`).
@@ -981,6 +986,8 @@ impl DocumentSession {
             frame_selection: None,
             #[cfg(feature = "page-surface")]
             frame_keys: None,
+            #[cfg(feature = "page-surface")]
+            typed_span: None,
             #[cfg(feature = "page-surface")]
             typing_run: None,
             #[cfg(feature = "page-surface")]
@@ -2681,6 +2688,9 @@ struct Preferences {
     /// and the sheets it made documents from, newest first.
     default_sheet: String,
     recent_sheets: Vec<String>,
+    /// AutoCorrect's rules and the user's changes to its list (§52).
+    autocorrect: amipro_editing::autocorrect::Rules,
+    autocorrect_list: amipro_editing::autocorrect::Replacements,
     /// Insert › Special Character…'s recent characters, newest first.
     recent_characters: Vec<char>,
     /// View › Custom Zoom's percentage (Ami Pro's `viewlevel`, default 91).
@@ -2768,6 +2778,8 @@ impl Default for Preferences {
             recent_files: Vec::new(),
             default_sheet: "_DEFAULT.STY".into(),
             recent_sheets: Vec::new(),
+            autocorrect: Default::default(),
+            autocorrect_list: Default::default(),
             recent_characters: Vec::new(),
             custom_zoom: 91,
             open_zoom: preferences_dialog::OpenZoom::Custom,
@@ -3003,6 +3015,27 @@ impl Settings {
                 .ok()
                 .filter(|name| !name.trim().is_empty())
                 .unwrap_or(defaults.default_sheet),
+            autocorrect: config
+                .get::<Vec<bool>>("autocorrect")
+                .ok()
+                .and_then(|on| match on.as_slice() {
+                    [enabled, replace, two_capitals, sentence_capital, quotes] => {
+                        Some(amipro_editing::autocorrect::Rules {
+                            enabled: *enabled,
+                            replace: *replace,
+                            two_capitals: *two_capitals,
+                            sentence_capital: *sentence_capital,
+                            quotes: *quotes,
+                        })
+                    }
+                    _ => None,
+                })
+                .unwrap_or(defaults.autocorrect),
+            autocorrect_list: config
+                .get::<String>("autocorrect_list")
+                .map_or(defaults.autocorrect_list, |text| {
+                    amipro_editing::autocorrect::Replacements::from_file(&text)
+                }),
             recent_sheets: config
                 .get::<Vec<String>>("recent_sheets")
                 .unwrap_or(defaults.recent_sheets),
@@ -3143,6 +3176,18 @@ impl Settings {
         transaction.set("recent_files", recent)?;
         transaction.set("default_sheet", preferences.default_sheet.clone())?;
         transaction.set("recent_sheets", preferences.recent_sheets.clone())?;
+        let rules = preferences.autocorrect;
+        transaction.set(
+            "autocorrect",
+            vec![
+                rules.enabled,
+                rules.replace,
+                rules.two_capitals,
+                rules.sentence_capital,
+                rules.quotes,
+            ],
+        )?;
+        transaction.set("autocorrect_list", preferences.autocorrect_list.to_file())?;
         transaction.set("custom_zoom", preferences.custom_zoom)?;
         transaction.set("open_zoom", preferences.open_zoom.key().to_owned())?;
         transaction.set("tabs_returns", preferences.tabs_returns)?;
@@ -4972,6 +5017,8 @@ impl cosmic::Application for AmiProApp {
                 ],
                 open_zoom: self.preferences.open_zoom,
                 custom_zoom: self.preferences.custom_zoom,
+                autocorrect: self.preferences.autocorrect,
+                autocorrect_list: &self.preferences.autocorrect_list,
                 #[cfg(feature = "page-surface")]
                 page_surface: self.page_surface,
                 #[cfg(not(feature = "page-surface"))]
@@ -5195,6 +5242,8 @@ impl cosmic::Application for AmiProApp {
             None => task,
         };
         self.sync_tab_model();
+        #[cfg(feature = "page-surface")]
+        self.drop_left_typing();
         #[cfg(feature = "page-surface")]
         self.sync_recovery();
         let session = &mut self.sessions[self.active_session];
@@ -5434,9 +5483,17 @@ impl AmiProApp {
                 )),
             );
         }
-        if self.preferences_dialog.is_some() {
+        if let Some(state) = &self.preferences_dialog {
             let close = Message::Preferences(preferences_dialog::PreferencesAction::Close);
-            return keys("preferences", close.clone(), Some(close));
+            // Enter with an AutoCorrect entry typed adds it.
+            let confirm = if state.adding_entry() {
+                Message::Preferences(preferences_dialog::PreferencesAction::AutoCorrect(
+                    preferences_dialog::AutoAction::Add,
+                ))
+            } else {
+                close.clone()
+            };
+            return keys("preferences", close, Some(confirm));
         }
         if self.toolbar_editor.is_some() {
             return keys(
@@ -7069,6 +7126,8 @@ impl AmiProApp {
         });
         let join = run.is_some_and(|kind| session.continues_typing_run(kind));
         session.typing = None;
+        let typed_at = session.page_selection.ordered().0;
+        let changes = session.history.changes();
         let changed = session.run_page_command(&command, join);
         session.typing_run = run.filter(|_| changed).map(|kind| TypingRun {
             kind,
@@ -7088,7 +7147,10 @@ impl AmiProApp {
         if let Some(run) = session.typing_run.as_mut() {
             run.changes = session.history.changes();
         }
-        session.scroll_to_caret()
+        if keyed && changed {
+            self.autocorrect_typed(&action, typed_at, changes);
+        }
+        self.sessions[self.active_session].scroll_to_caret()
     }
 
     /// Tab and Shift+Tab in a table (`UI_SPEC.md` §32): the next or previous
@@ -12109,14 +12171,9 @@ impl AmiProApp {
                 Self::preview_sheet(&mut state);
                 self.new_document_dialog = Some(state);
             }
-            CommandId::Preferences => {
-                self.preferences_dialog = Some(preferences_dialog::PreferencesState {
-                    page: preferences_dialog::Page::General,
-                    undo_levels: self.preferences.undo_levels.to_string(),
-                    recent_files: self.preferences.recent_count.to_string(),
-                    custom_zoom: self.preferences.custom_zoom.to_string(),
-                });
-            }
+            CommandId::Preferences => self.open_preferences(preferences_dialog::Page::General),
+            #[cfg(feature = "page-surface")]
+            CommandId::AutoCorrect => self.open_autocorrect_preferences(),
             CommandId::CustomizeToolbar => {
                 // The bar shows while it is edited: changes show there.
                 self.preferences.toolbar_visible = true;
@@ -15211,6 +15268,16 @@ impl AmiProApp {
     }
 
     /// Tools › Preferences… (CM6): each value applies as it is set.
+    fn open_preferences(&mut self, page: preferences_dialog::Page) {
+        self.preferences_dialog = Some(preferences_dialog::PreferencesState {
+            page,
+            undo_levels: self.preferences.undo_levels.to_string(),
+            recent_files: self.preferences.recent_count.to_string(),
+            custom_zoom: self.preferences.custom_zoom.to_string(),
+            ..preferences_dialog::PreferencesState::default()
+        });
+    }
+
     fn update_preferences(
         &mut self,
         action: preferences_dialog::PreferencesAction,
@@ -15252,6 +15319,45 @@ impl AmiProApp {
             A::KeepRecovery(on) => self.preferences.keep_recovery = on,
             A::RecoveryMinutes(minutes) => self.preferences.recovery_minutes = minutes,
             A::DefaultSheet(name) => self.preferences.default_sheet = name,
+            A::AutoCorrect(action) => {
+                use preferences_dialog::AutoAction;
+                let list = &mut self.preferences.autocorrect_list;
+                match action {
+                    AutoAction::Rules(rules) => self.preferences.autocorrect = rules,
+                    AutoAction::Filter(text) => state.auto_filter = text,
+                    AutoAction::Typed(text) => {
+                        state.auto_typed = text;
+                        state.auto_problem = None;
+                    }
+                    AutoAction::Replacement(text) => {
+                        state.auto_replacement = text;
+                        state.auto_problem = None;
+                    }
+                    AutoAction::Add => {
+                        let typed = state.auto_typed.trim().to_owned();
+                        let replacement = state.auto_replacement.trim().to_owned();
+                        state.auto_problem =
+                            amipro_editing::autocorrect::Replacements::entry_problem(
+                                &typed,
+                                &replacement,
+                            );
+                        if state.auto_problem.is_none() {
+                            list.own.insert(typed, replacement);
+                            state.auto_typed.clear();
+                            state.auto_replacement.clear();
+                        }
+                    }
+                    AutoAction::Remove(typed) => {
+                        list.own.remove(&typed);
+                    }
+                    AutoAction::BuiltIn(word, true) => {
+                        list.off.remove(&word);
+                    }
+                    AutoAction::BuiltIn(word, false) => {
+                        list.off.insert(word);
+                    }
+                }
+            }
             A::AddFolder => {
                 return chosen_folder("Add a style-sheet folder", |folder| {
                     Message::Preferences(A::FolderChosen(folder))

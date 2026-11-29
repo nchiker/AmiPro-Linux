@@ -6155,8 +6155,8 @@ whole feature, the four rules, and the list (a filter, typed and replacement
 boxes, Add, and a Remove on each of the user's entries; built-in entries are
 switched off and on). Tools › AutoCorrect… opens Preferences at that page; a
 selected word is put in the typed box. There is no rail panel. Changes apply
-at once. The switches are kept in the settings and the user's changes to the
-list in a file beside them, never in the document. Adding from a
+at once. The switches are kept in the settings, with the user's changes to the
+list, never in the document. Adding from a
 misspelling's right-click menu is left for later.
 
 **With other features.** The glossary's Ctrl+K and complete-as-you-type are

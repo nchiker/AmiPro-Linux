@@ -3576,3 +3576,10 @@ conventions: `UI_SPEC.md` §50, "Modal dialogs". Decisions:
   this, pasting tabbed text removed them. Cells copied in the app still bring their whole look.
 - A new pasted table gets lines around every cell (an improvement: Create Table's default is none).
 
+## 2026-11-28: AutoCorrect (`UI_SPEC.md` §52; user: "approved, defaults as written", with its setup in Preferences)
+
+- Preferences › AutoCorrect is its one home; Tools › AutoCorrect… opens it. On for a new installation.
+- A correction is a separate undo step after the typed key, so one Ctrl+Z gives back what was typed.
+- Only text typed up to the caret is checked; the record is dropped as soon as the caret leaves its end.
+- `Command::ReplaceKeepingFormat` changes a word's letters, each keeping the format in its place.
+

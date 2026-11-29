@@ -18,6 +18,7 @@ use amipro_document::{
     StyleId, TableRows, Twips,
 };
 
+pub mod autocorrect;
 pub mod contents;
 pub mod field_language;
 pub mod fields;
@@ -90,6 +91,15 @@ pub enum Command {
     /// separates paragraphs; CR and CRLF count as `\n`. New paragraphs take
     /// the style of the paragraph at `start`.
     ReplaceText {
+        start: TextPosition,
+        end: TextPosition,
+        text: String,
+    },
+    /// Replaces text within one paragraph, each new character taking the
+    /// format of the one in its place (those past the old text's end take
+    /// the last one's). Without old text it is [`Command::ReplaceText`].
+    /// AutoCorrect's change of a word's letters.
+    ReplaceKeepingFormat {
         start: TextPosition,
         end: TextPosition,
         text: String,
@@ -847,6 +857,9 @@ fn apply_command(document: &Document, command: &Command) -> Result<Applied, Edit
             last,
             spacing,
         } => rulers::set_paragraph_line_spacing(document, *flow, *first, *last, *spacing),
+        Command::ReplaceKeepingFormat { start, end, text } => {
+            replace_keeping_format(document, *start, *end, text)
+        }
         Command::FormatCharacters { start, end, format } => {
             if format.is_empty() {
                 return Err("character format change is empty");
@@ -1204,6 +1217,44 @@ fn replace_text(
         &REPLACEMENT_CHARACTER.to_string(),
     );
     replace_range(document.clone(), start, end, &replacement, Vec::new(), None)
+}
+
+fn replace_keeping_format(
+    document: &Document,
+    start: TextPosition,
+    end: TextPosition,
+    text: &str,
+) -> Result<Applied, EditError> {
+    if start.flow != end.flow || start.paragraph != end.paragraph || text.contains(['\n', '\r']) {
+        return Err("formats are kept only within one paragraph");
+    }
+    let paragraph = document
+        .flow(start.flow)
+        .and_then(|flow| flow.paragraph(start.paragraph))
+        .ok_or("paragraph out of bounds")?;
+    let old = paragraph
+        .text
+        .get(start.byte..end.byte)
+        .ok_or("replacement is not a UTF-8-safe range")?;
+    let formats: Vec<CharacterFormat> = old
+        .char_indices()
+        .map(|(offset, _)| paragraph.format_at(start.byte + offset).clone())
+        .collect();
+    let mut applied = replace_text(document, start, end, text)?;
+    let Some(last) = formats.last() else {
+        return Ok(applied);
+    };
+    let mut byte = start.byte;
+    for (index, character) in text.chars().enumerate() {
+        let format = formats.get(index).unwrap_or(last);
+        let from = TextPosition { byte, ..start };
+        byte += character.len_utf8();
+        let to = TextPosition { byte, ..start };
+        applied.document =
+            modify_characters(&applied.document, from, to, |_, run| run.clone_from(format))?
+                .document;
+    }
+    Ok(applied)
 }
 
 fn normalize_line_breaks(text: &str) -> String {

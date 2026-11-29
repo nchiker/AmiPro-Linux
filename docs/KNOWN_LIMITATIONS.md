@@ -37,6 +37,12 @@ feature is in `FEATURE_PARITY.md`; this page is the user-facing summary.
   not give Ami Pro's "DDE" and "too large" refusals.
 - Merge: Ami Pro's odd date parsing results, and dBASE memo fields.
 
+## Measurement unit
+
+- With centimetres chosen, dragging on the rulers still snaps to the same
+  steps as in inches, so a dragged margin or indent may not land on a round
+  number of centimetres; type it to set it exactly.
+
 ## AutoCorrect
 
 - A word is checked when its ending punctuation is typed, so the first part

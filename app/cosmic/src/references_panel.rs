@@ -88,11 +88,14 @@ impl ReferencePanel {
 
 /// Twips as inches with two decimals, as Ami Pro's boxes show them.
 pub fn inches(twips: i32) -> String {
-    format!("{:.2}", twips as f32 / 1_440.0)
+    crate::lengths::show(twips)
 }
 
 /// Inches typed (an optional `in` or `"`) as twips.
 pub fn parse_inches(text: &str) -> Option<i32> {
+    if crate::lengths::unit() != crate::lengths::Unit::Inches {
+        return crate::lengths::parse_signed(text).filter(|twips| *twips >= 0);
+    }
     let text = text
         .trim()
         .trim_end_matches(['"', ' '])
@@ -495,12 +498,12 @@ fn footnotes_panel<'a>(state: &'a ReferencePanel, shown: Shown<'a>) -> Element<'
             )
             .into(),
             field(&state.length, ReferenceAction::Length, !endnotes),
-            widget::text::caption("in").into(),
+            widget::text::caption(crate::lengths::suffix()).into(),
         ]),
         row(vec![
             widget::text::body("Indent from left").into(),
             field(&state.indent, ReferenceAction::Indent, !endnotes),
-            widget::text::caption("in").into(),
+            widget::text::caption(crate::lengths::suffix()).into(),
         ]),
         widget::text::heading("Continued messages").into(),
         flag(

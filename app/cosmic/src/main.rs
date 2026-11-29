@@ -2694,6 +2694,8 @@ struct Preferences {
     autocorrect_list: amipro_editing::autocorrect::Replacements,
     /// The paper of a plain new document, as Ami Pro's code (§53).
     paper: u8,
+    /// The unit lengths are shown and typed in (§53).
+    unit: lengths::Unit,
     /// Insert › Special Character…'s recent characters, newest first.
     recent_characters: Vec<char>,
     /// View › Custom Zoom's percentage (Ami Pro's `viewlevel`, default 91).
@@ -2784,6 +2786,7 @@ impl Default for Preferences {
             autocorrect: Default::default(),
             autocorrect_list: Default::default(),
             paper: blank_document::LETTER,
+            unit: lengths::Unit::Inches,
             recent_characters: Vec::new(),
             custom_zoom: 91,
             open_zoom: preferences_dialog::OpenZoom::Custom,
@@ -3040,6 +3043,10 @@ impl Settings {
                 .map_or(defaults.autocorrect_list, |text| {
                     amipro_editing::autocorrect::Replacements::from_file(&text)
                 }),
+            unit: match config.get::<String>("unit").as_deref() {
+                Ok("cm") => lengths::Unit::Centimetres,
+                _ => defaults.unit,
+            },
             paper: config
                 .get::<u8>("paper")
                 .ok()
@@ -3198,6 +3205,7 @@ impl Settings {
         )?;
         transaction.set("autocorrect_list", preferences.autocorrect_list.to_file())?;
         transaction.set("paper", preferences.paper)?;
+        transaction.set("unit", preferences.unit.suffix().to_owned())?;
         transaction.set("custom_zoom", preferences.custom_zoom)?;
         transaction.set("open_zoom", preferences.open_zoom.key().to_owned())?;
         transaction.set("tabs_returns", preferences.tabs_returns)?;
@@ -4155,6 +4163,7 @@ impl cosmic::Application for AmiProApp {
     }
 
     fn view(&self) -> Element<'_, Message> {
+        lengths::set_unit(self.preferences.unit);
         let menu = application_menu(self);
 
         let style_entries: Vec<_> = self
@@ -5029,6 +5038,7 @@ impl cosmic::Application for AmiProApp {
                 open_zoom: self.preferences.open_zoom,
                 custom_zoom: self.preferences.custom_zoom,
                 paper: self.preferences.paper,
+                unit: self.preferences.unit,
                 note_initials: &self.preferences.note_initials,
                 note_colour: self.preferences.note_colour,
                 complete_glossary: self.preferences.complete_glossary,
@@ -5161,6 +5171,7 @@ impl cosmic::Application for AmiProApp {
     }
 
     fn update(&mut self, message: Message) -> Task<cosmic::Action<Message>> {
+        lengths::set_unit(self.preferences.unit);
         let password_before = self
             .password_dialog
             .as_ref()
@@ -7617,6 +7628,19 @@ impl AmiProApp {
         let Some(text) = session.inspector_drafts.remove(&field) else {
             return;
         };
+        // A box left as shown keeps the stored length.
+        let shown = if field.is_picture() {
+            let natural = session.picture_natural(frame);
+            picture_inspector::view(&session.document, &page, frame, natural)
+                .map(|view| view.value(field).to_owned())
+        } else {
+            frame_inspector::fields(&session.document, &page, frame)
+                .map(|fields| fields.value(field).to_owned())
+        };
+        if shown.is_some_and(|shown| lengths::unchanged(&text, &shown)) {
+            session.inspector_error = None;
+            return;
+        }
         let result = if field.is_picture() {
             let natural = session.picture_natural(frame);
             picture_inspector::text_command(&session.document, &page, frame, natural, field, &text)
@@ -9180,8 +9204,16 @@ impl AmiProApp {
                 Field::PicturePercent,
                 &view,
             ));
-            children.push(picture_input("Width (in)", Field::PictureWidth, &view));
-            children.push(picture_input("Height (in)", Field::PictureHeight, &view));
+            children.push(picture_input(
+                lengths::pick("Width (in)", "Width (cm)"),
+                Field::PictureWidth,
+                &view,
+            ));
+            children.push(picture_input(
+                lengths::pick("Height (in)", "Height (cm)"),
+                Field::PictureHeight,
+                &view,
+            ));
             children.push(
                 widget::checkbox(view.keep_aspect)
                     .label("Keep aspect ratio")
@@ -9196,11 +9228,15 @@ impl AmiProApp {
                 ));
             }
             children.push(picture_input(
-                "Moved right (in)",
+                lengths::pick("Moved right (in)", "Moved right (cm)"),
                 Field::PictureRight,
                 &view,
             ));
-            children.push(picture_input("Moved down (in)", Field::PictureDown, &view));
+            children.push(picture_input(
+                lengths::pick("Moved down (in)", "Moved down (cm)"),
+                Field::PictureDown,
+                &view,
+            ));
             children.push(rail_button(
                 "Reset",
                 Some(Message::InspectorChoice(Choice::PictureReset)),
@@ -9301,8 +9337,16 @@ impl AmiProApp {
         }
         children.push(input(shown.x_label, Field::X, shown.x_editable));
         children.push(input(shown.y_label, Field::Y, shown.y_editable));
-        children.push(input("Width (in)", Field::Width, true));
-        children.push(input("Height (in)", Field::Height, true));
+        children.push(input(
+            lengths::pick("Width (in)", "Width (cm)"),
+            Field::Width,
+            true,
+        ));
+        children.push(input(
+            lengths::pick("Height (in)", "Height (cm)"),
+            Field::Height,
+            true,
+        ));
 
         children.push(section("Type"));
         children.push(widget::text::caption("Placement").into());
@@ -9391,7 +9435,11 @@ impl AmiProApp {
         );
         if shown.shadow_depth.is_some() {
             if shadow_index == 3 {
-                children.push(input("Shadow depth (in)", Field::ShadowDepth, true));
+                children.push(input(
+                    lengths::pick("Shadow depth (in)", "Shadow depth (cm)"),
+                    Field::ShadowDepth,
+                    true,
+                ));
             }
             children.push(widget::text::caption("Shadow falls").into());
             children.push(
@@ -9422,7 +9470,11 @@ impl AmiProApp {
         }
         // One column has no gutter, as in Page Layout Properties.
         if shown.value(Field::Columns) != "1" {
-            children.push(input("Gutter (in)", Field::Gutter, true));
+            children.push(input(
+                lengths::pick("Gutter (in)", "Gutter (cm)"),
+                Field::Gutter,
+                true,
+            ));
         }
         children.push(
             widget::checkbox(shown.balance)
@@ -9440,10 +9492,26 @@ impl AmiProApp {
             children.push(widget::text::caption("Line between columns colour").into());
             children.push(colours.control(colour_control::Target::FrameColumnLine, line.colour));
         }
-        children.push(input("Top margin (in)", Field::MarginTop, true));
-        children.push(input("Right margin (in)", Field::MarginRight, true));
-        children.push(input("Bottom margin (in)", Field::MarginBottom, true));
-        children.push(input("Left margin (in)", Field::MarginLeft, true));
+        children.push(input(
+            lengths::pick("Top margin (in)", "Top margin (cm)"),
+            Field::MarginTop,
+            true,
+        ));
+        children.push(input(
+            lengths::pick("Right margin (in)", "Right margin (cm)"),
+            Field::MarginRight,
+            true,
+        ));
+        children.push(input(
+            lengths::pick("Bottom margin (in)", "Bottom margin (cm)"),
+            Field::MarginBottom,
+            true,
+        ));
+        children.push(input(
+            lengths::pick("Left margin (in)", "Left margin (cm)"),
+            Field::MarginLeft,
+            true,
+        ));
         children.push(
             widget::text::caption(format!(
                 "{} tab stops (editing tabs comes later)",
@@ -9466,8 +9534,12 @@ impl AmiProApp {
             == amipro_editing::frame_creation::FrameDefaults::AMI_PRO;
         children.push(
             widget::text::caption(if built_in {
-                "New frames take Ami Pro's default: lines, a shadow, rounded corners, and 0.10 in \
-                 margins."
+                lengths::pick(
+                    "New frames take Ami Pro's default: lines, a shadow, rounded corners, and \
+                     0.10 in margins.",
+                    "New frames take Ami Pro's default: lines, a shadow, rounded corners, and \
+                     0.25 cm margins.",
+                )
             } else {
                 "New frames take the default made from a frame."
             })
@@ -15301,6 +15373,30 @@ impl AmiProApp {
         });
     }
 
+    /// Takes another measurement unit. Open rail panels close: what their
+    /// boxes hold was written in the old one.
+    fn set_unit(&mut self, unit: lengths::Unit) {
+        if unit == self.preferences.unit {
+            return;
+        }
+        self.preferences.unit = unit;
+        lengths::set_unit(unit);
+        #[cfg(feature = "page-surface")]
+        {
+            let shown = self.active_session;
+            for index in 0..self.sessions.len() {
+                self.active_session = index;
+                self.close_rail_panels();
+                let session = &mut self.sessions[index];
+                session.inspector_drafts.clear();
+                session.inspector_frame = None;
+                session.inspector_error = None;
+                session.draw_properties.texts.clear();
+            }
+            self.active_session = shown;
+        }
+    }
+
     fn update_preferences(
         &mut self,
         action: preferences_dialog::PreferencesAction,
@@ -15343,6 +15439,7 @@ impl AmiProApp {
             A::RecoveryMinutes(minutes) => self.preferences.recovery_minutes = minutes,
             A::DefaultSheet(name) => self.preferences.default_sheet = name,
             A::Paper(paper) => self.preferences.paper = paper,
+            A::Unit(unit) => self.set_unit(unit),
             A::DefaultLanguage(index) => {
                 use amipro_document::language::{AMERICAN, AMI_PRO_LANGUAGES};
                 if let Some((number, _, locale)) = AMI_PRO_LANGUAGES.get(index) {

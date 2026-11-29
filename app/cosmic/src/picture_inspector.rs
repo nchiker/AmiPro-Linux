@@ -248,10 +248,11 @@ pub fn view(
     let format = picture.format();
     let about = match natural {
         Some(natural) => format!(
-            "{} · {} × {} in",
+            "{} · {} × {} {}",
             format.name(),
             format_length(natural.width),
-            format_length(natural.height)
+            format_length(natural.height),
+            crate::lengths::suffix()
         ),
         None => format.name().to_owned(),
     };
@@ -348,7 +349,10 @@ pub fn text_command(
         Field::PictureWidth | Field::PictureHeight => {
             let value = parse_length(text)?;
             if value < 1 {
-                return Err("a picture is at least 0.01 in".into());
+                return Err(format!(
+                    "a picture is at least {}",
+                    crate::lengths::least_size()
+                ));
             }
             let (mut width, mut height) = (size.width.max(1), size.height.max(1));
             if field == Field::PictureWidth {
@@ -614,9 +618,10 @@ pub fn object_view(document: &Document, frame: FrameId) -> Option<ObjectView> {
                     (i64::from((value as i32).unsigned_abs()) * 1_440 / 2_540) as Twips
                 };
                 format!(
-                    "Metafile, {} × {} in",
+                    "Metafile, {} × {} {}",
                     format_length(twips(presentation.width)),
-                    format_length(twips(presentation.height))
+                    format_length(twips(presentation.height)),
+                    crate::lengths::suffix()
                 )
             }
             Some(presentation) => format!("{}, not drawn by this app", presentation.format),

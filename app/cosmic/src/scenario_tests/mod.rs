@@ -51,6 +51,7 @@ mod launch;
 mod lists;
 mod markdown;
 mod master;
+mod measurement_unit;
 mod merge;
 mod objects;
 mod outline_mode;

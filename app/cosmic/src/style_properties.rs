@@ -364,7 +364,7 @@ pub enum StyleAction {
 
 /// Twips as inches with two decimals, as Ami Pro's dialog shows them.
 pub fn inches(twips: Twips) -> String {
-    format!("{:.2}", f64::from(twips) / 1440.0)
+    crate::lengths::show(twips)
 }
 
 /// A typed length in twips, as Ami Pro's boxes read one (`lengths.rs`):
@@ -555,6 +555,27 @@ impl StyleProperties {
                 let Some(text) = self.texts.get(&field).cloned() else {
                     return Outcome::Stay;
                 };
+                // A length left as shown keeps the stored one.
+                let measured = matches!(
+                    field,
+                    Field::All
+                        | Field::First
+                        | Field::Rest
+                        | Field::Right
+                        | Field::Tab(_)
+                        | Field::Above
+                        | Field::Below
+                        | Field::RuleAbove
+                        | Field::RuleBelow
+                        | Field::Other
+                );
+                if measured {
+                    self.texts.remove(&field);
+                    if crate::lengths::unchanged(&text, &self.text(field)) {
+                        return Outcome::Stay;
+                    }
+                    self.texts.insert(field, text.clone());
+                }
                 let mut bullets = self.bullets.clone();
                 match apply_text(&mut self.draft, bullets.as_mut(), field, &text) {
                     Ok(changed) => {
@@ -847,7 +868,7 @@ fn apply_text(
     text: &str,
 ) -> Result<bool, String> {
     let length =
-        || parse_length(text).ok_or_else(|| "Type a length from 0 to 22 inches".to_owned());
+        || parse_length(text).ok_or_else(|| format!("Type a length {}", crate::lengths::range()));
     match field {
         Field::Size => {
             let size: f32 = text
@@ -1004,7 +1025,7 @@ fn length_row(
     row(vec![
         widget::text::body(text).width(Length::Fixed(88.0)).into(),
         input(state, field, 72.0),
-        caption("in"),
+        caption(crate::lengths::suffix()),
     ])
 }
 
@@ -1123,7 +1144,7 @@ fn tabs(state: &StyleProperties) -> Vec<Element<'static, Message>> {
                 .width(Length::Fixed(96.0))
                 .into(),
                 input(state, Field::Tab(index), 60.0),
-                caption("in"),
+                caption(crate::lengths::suffix()),
                 widget::button::icon(widget::icon::from_name("list-remove-symbolic"))
                     .extra_small()
                     .name("Remove this tab")
@@ -1180,7 +1201,7 @@ fn spacing(state: &StyleProperties) -> Vec<Element<'static, Message>> {
     ];
     if line == 3 {
         custom.push(input(state, Field::Custom, 72.0));
-        custom.push(caption("in"));
+        custom.push(caption(crate::lengths::suffix()));
     }
     vec![
         choices(
@@ -1190,7 +1211,11 @@ fn spacing(state: &StyleProperties) -> Vec<Element<'static, Message>> {
         row(custom),
         length_row(state, "Above", Field::Above),
         length_row(state, "Below", Field::Below),
-        caption("Add in"),
+        caption(if crate::lengths::unit() == crate::lengths::Unit::Inches {
+            "Add in"
+        } else {
+            "Add cm"
+        }),
         widget::radio("Always", true, Some(add_in), |always| {
             send(StyleAction::AddInAlways(always))
         })

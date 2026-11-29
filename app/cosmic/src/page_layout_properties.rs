@@ -587,8 +587,9 @@ impl PageLayoutProperties {
         }
         let Some(value) = parse_length(&text) else {
             self.error = Some(format!(
-                "“{}” is not a length from 0 to 22 inches.",
-                text.trim()
+                "“{}” is not a length {}.",
+                text.trim(),
+                crate::lengths::range()
             ));
             return Outcome::Stay;
         };
@@ -800,7 +801,7 @@ fn length_row(
     row(vec![
         widget::text::body(text).width(Length::Fixed(88.0)).into(),
         input(state, field, 72.0),
-        caption("in"),
+        caption(crate::lengths::suffix()),
     ])
 }
 
@@ -912,7 +913,7 @@ fn tab_rows(
             .width(Length::Fixed(96.0))
             .into(),
             input(state, Field::Tab(band, index), 60.0),
-            caption("in"),
+            caption(crate::lengths::suffix()),
             widget::button::icon(widget::icon::from_name("list-remove-symbolic"))
                 .extra_small()
                 .name("Remove this tab")

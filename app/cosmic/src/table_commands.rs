@@ -635,9 +635,18 @@ impl InsertTableDialog {
             }
             spec.automatic = self.automatic;
             if !self.automatic {
-                spec.row_height = crate::lengths::parse_length(&self.height)
-                    .filter(|height| *height >= 10)
-                    .ok_or("Type a row height of at least 0.01 in.")?;
+                // A height left as shown keeps the one it showed.
+                let held = crate::style_properties::inches(self.row_height);
+                if !crate::lengths::unchanged(&self.height, &held) {
+                    spec.row_height = crate::lengths::parse_length(&self.height)
+                        .filter(|height| *height >= 10)
+                        .ok_or_else(|| {
+                            format!(
+                                "Type a row height of at least {}.",
+                                crate::lengths::least_size()
+                            )
+                        })?;
+                }
             }
             spec.center = self.center;
             spec.line_around = self.line_around.then_some(1);

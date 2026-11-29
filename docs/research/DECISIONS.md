@@ -3595,3 +3595,12 @@ the experimental editor (`Message::Edit`), so it says nothing about the page sur
   Ctrl+N applied the default language. One path now (`blank_document.rs`); the first readable copy of the sheet.
 - Settings in Preferences are the same ones the panels and menus change (the same messages), not copies.
 
+## 2026-11-28: measurement unit (`UI_SPEC.md` §53)
+
+- One unit for the window, held per thread (`lengths.rs`) and set from the preference before each update and view,
+  so the many formatting functions need no extra argument and tests stay apart.
+- A box still holding what it showed keeps the stored length (`lengths::unchanged`): two decimals do not hold every
+  length, in inches either (Create Frame and Insert Table drifted before).
+- A change of unit closes rail panels and drops every box's draft.
+- The editing crate's "at most 22 inches" refusal is unchanged (still true; the app's boxes refuse first).
+

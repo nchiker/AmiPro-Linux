@@ -247,6 +247,12 @@ impl TableProperties {
                 if field == Field::InsertCount {
                     return Outcome::Stay;
                 }
+                // A box left as shown keeps the stored length.
+                self.texts.remove(&field);
+                if crate::lengths::unchanged(&text, &self.text(field, at)) {
+                    return Outcome::Stay;
+                }
+                self.texts.insert(field, text.clone());
                 let Some(value) = parse_length(&text) else {
                     self.error = Some("Type a length such as 1.50, 3 cm, or 72 pt.".into());
                     return Outcome::Stay;
@@ -263,7 +269,7 @@ impl TableProperties {
                     self.error = Some(if gutter {
                         "A gutter is not less than 0.".into()
                     } else {
-                        "A size is at least 0.01 in.".into()
+                        format!("A size is at least {}.", crate::lengths::least_size())
                     });
                     return Outcome::Stay;
                 }

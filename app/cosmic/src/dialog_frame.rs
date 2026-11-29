@@ -18,8 +18,6 @@ use crate::Message;
 pub const LABEL_WIDTH: f32 = 170.0;
 /// A short field: a number or a length.
 pub const SHORT_FIELD: f32 = 96.0;
-/// The unit lengths are shown in (`UI_SPEC.md` §50: "in", no full stop).
-pub const LENGTH_UNIT: &str = "in";
 
 /// A form row: the label in the label column, the control beside it.
 pub fn row<'a>(label: impl Into<String>, control: Element<'a, Message>) -> Element<'a, Message> {
@@ -68,10 +66,13 @@ pub fn indented<'a>(control: Element<'a, Message>) -> Element<'a, Message> {
 
 /// A length field with its unit after it.
 pub fn length<'a>(field: Element<'a, Message>) -> Element<'a, Message> {
-    widget::row::with_children(vec![field, widget::text::body(LENGTH_UNIT).into()])
-        .spacing(6)
-        .align_y(Alignment::Center)
-        .into()
+    widget::row::with_children(vec![
+        field,
+        widget::text::body(crate::lengths::suffix()).into(),
+    ])
+    .spacing(6)
+    .align_y(Alignment::Center)
+    .into()
 }
 
 /// A section's heading inside a dialog.

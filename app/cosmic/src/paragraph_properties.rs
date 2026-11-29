@@ -222,7 +222,7 @@ fn length_row(
     row(vec![
         widget::text::body(label).width(Length::Fixed(88.0)).into(),
         input(state, field),
-        widget::text::caption("in").into(),
+        widget::text::caption(crate::lengths::suffix()).into(),
     ])
 }
 
@@ -273,7 +273,7 @@ fn spacing(state: &ParagraphProperties) -> Vec<Element<'static, Message>> {
     ];
     if line == 3 {
         custom.push(input(state, Field::Custom));
-        custom.push(widget::text::caption("in").into());
+        custom.push(widget::text::caption(crate::lengths::suffix()).into());
     }
     vec![
         origin(state.shown.own_spacing),
@@ -284,9 +284,10 @@ fn spacing(state: &ParagraphProperties) -> Vec<Element<'static, Message>> {
         ]),
         row(custom),
         widget::text::caption(format!(
-            "Above {} in., below {} in.: the style's.",
+            "Above {0} {2}., below {1} {2}.: the style's.",
             inches(state.shown.above),
-            inches(state.shown.below)
+            inches(state.shown.below),
+            crate::lengths::suffix()
         ))
         .into(),
         revert(Section::Spacing, state.shown.own_spacing),

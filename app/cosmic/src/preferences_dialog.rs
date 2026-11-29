@@ -15,6 +15,7 @@ use amipro_editing::proofing::spelling::SpellOptions;
 use cosmic::iced::Length;
 use cosmic::{Element, widget};
 
+use crate::lengths::Unit;
 use crate::{Message, SaveFormat};
 
 /// Undo levels Preferences offers; the app has always kept 100.
@@ -192,6 +193,8 @@ pub enum PreferencesAction {
     AutoCorrect(AutoAction),
     /// The paper of a plain new document.
     Paper(u8),
+    /// The measurement unit.
+    Unit(Unit),
     /// A new document's language, by its place in Ami Pro's list.
     DefaultLanguage(usize),
     Page(Page),
@@ -234,6 +237,7 @@ pub enum PreferencesAction {
 /// What the pages show, read from the preferences.
 pub struct Shown<'a> {
     pub paper: u8,
+    pub unit: Unit,
     pub note_initials: &'a str,
     pub note_colour: u32,
     pub complete_glossary: bool,
@@ -359,6 +363,27 @@ fn recovery_interval_row<'a>(shown: &Shown<'_>) -> Element<'a, Message> {
                 )
                 .into(),
         );
+    }
+    widget::row::with_children(buttons)
+        .spacing(4)
+        .align_y(cosmic::iced::Alignment::Center)
+        .into()
+}
+
+/// The unit lengths are shown in and typed numbers are read in.
+fn unit_row<'a>(shown: &Shown<'_>) -> Element<'a, Message> {
+    let mut buttons: Vec<Element<'a, Message>> = vec![
+        widget::text::body("Measurement unit")
+            .width(Length::Fill)
+            .into(),
+    ];
+    for (unit, label) in [(Unit::Inches, "Inches"), (Unit::Centimetres, "Centimetres")] {
+        let button = if unit == shown.unit {
+            widget::button::suggested(label)
+        } else {
+            widget::button::standard(label)
+        };
+        buttons.push(button.on_press(send(PreferencesAction::Unit(unit))).into());
     }
     widget::row::with_children(buttons)
         .spacing(4)
@@ -619,6 +644,7 @@ fn general<'a>(state: &'a PreferencesState, shown: &Shown<'_>) -> Vec<Element<'a
         section(
             "Editing",
             vec![
+                unit_row(shown),
                 number_field(
                     "Undo levels",
                     &state.undo_levels,

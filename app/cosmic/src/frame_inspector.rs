@@ -235,9 +235,9 @@ impl Choice {
     }
 }
 
-/// Twips shown as inches with at most two decimals.
+/// Twips shown in the unit in use with at most two decimals.
 pub fn format_length(twips: Twips) -> String {
-    let inches = format!("{:.2}", f64::from(twips) / 1_440.0);
+    let inches = crate::lengths::show(twips);
     let inches = inches.trim_end_matches('0').trim_end_matches('.');
     if inches == "-0" {
         "0".into()
@@ -248,8 +248,13 @@ pub fn format_length(twips: Twips) -> String {
 
 /// A typed length, as Ami Pro's boxes read one (`lengths.rs`).
 pub fn parse_length(text: &str) -> Result<Twips, String> {
-    crate::lengths::parse_length(text)
-        .ok_or_else(|| format!("{:?} is not a length from 0 to 22 inches", text.trim()))
+    crate::lengths::parse_length(text).ok_or_else(|| {
+        format!(
+            "{:?} is not a length {}",
+            text.trim(),
+            crate::lengths::range()
+        )
+    })
 }
 
 /// `#RRGGBB` for a Windows colour (`0x00BBGGRR`).
@@ -494,8 +499,10 @@ pub fn text_command(
             };
             if value < least {
                 return Err(format!(
-                    "the {what} must be at least {} in (the margins plus 0.10 in)",
-                    format_length(least)
+                    "the {what} must be at least {} {} (the margins plus {})",
+                    format_length(least),
+                    crate::lengths::suffix(),
+                    crate::lengths::pick("0.10 in", "0.25 cm")
                 ));
             }
             let to = if field == Field::Width {
@@ -537,7 +544,11 @@ pub fn text_command(
         Field::ShadowDepth => {
             let depth = non_negative(parse_length(text)?, "a shadow")?;
             if depth > 1_440 {
-                return Err("a shadow is at most 1 in deep".into());
+                return Err(crate::lengths::pick(
+                    "a shadow is at most 1 in deep",
+                    "a shadow is at most 2.54 cm deep",
+                )
+                .into());
             }
             set_style(document, frame, |style| {
                 style.shadow = ShadowSide::of(style.shadow).shadow(depth, style.shadow.colour);
@@ -628,7 +639,11 @@ pub fn text_command(
                     || margins.top + margins.bottom + crate::frame_editing::MINIMUM_INTERIOR
                         > drawn.height()
                 {
-                    return Err("the margins leave less than 0.10 in inside the frame".into());
+                    return Err(crate::lengths::pick(
+                        "the margins leave less than 0.10 in inside the frame",
+                        "the margins leave less than 0.25 cm inside the frame",
+                    )
+                    .into());
                 }
                 // Uneven columns as Ami Pro's dialog treats them (`1238:02d0`).
                 let width = drawn.width();

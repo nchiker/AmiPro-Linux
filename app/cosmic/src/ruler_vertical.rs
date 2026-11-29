@@ -490,24 +490,26 @@ where
                     ACCENT,
                 );
             }
-            // Quarter-inch ticks from the page's top, the inches longer
-            // and numbered.
-            let quarter = 360.0 * scale;
+            // Ticks from the page's top (quarter inches, or half
+            // centimetres), the whole units longer and numbered.
+            let (twips, parts) = crate::ruler_view::tick_step();
+            let every = crate::ruler_view::label_every(scale);
+            let quarter = twips * scale;
             if quarter > 2.0 {
                 let mut step = 0u32;
-                while (step as f32) * 360.0 <= margins.height {
+                while (step as f32) * twips <= margins.height {
                     let y = top + step as f32 * quarter;
                     if y >= -1.0 && y <= bounds.height {
-                        let length = match step % 4 {
+                        let length = match step % parts {
                             0 => 8.0,
-                            2 => 5.0,
+                            half if half * 2 == parts => 5.0,
                             _ => 3.0,
                         };
                         fill(renderer, WIDTH - 1.0 - length, y, length, 1.0, INK);
-                        if step.is_multiple_of(4) && step > 0 && y > 2.0 {
+                        if step.is_multiple_of(parts * every) && step > 0 && y > 2.0 {
                             renderer.fill_text(
                                 text::Text {
-                                    content: (step / 4).to_string(),
+                                    content: (step / parts).to_string(),
                                     bounds: Size::new(WIDTH - 10.0, 12.0),
                                     size: Pixels(9.0),
                                     line_height: text::LineHeight::default(),

@@ -514,6 +514,8 @@ pub struct CreateFrameDialog {
     pub height: String,
     pub top: String,
     pub left: String,
+    /// The values the boxes started with, which a box left alone keeps.
+    shown: FrameGeometry,
     /// The value refused last, and why.
     pub error: Option<(GeometryField, String)>,
 }
@@ -550,6 +552,7 @@ impl CreateFrameDialog {
             height: show(start.height),
             top: show(start.top),
             left: show(start.left),
+            shown: start,
             error: None,
         }
     }
@@ -560,6 +563,15 @@ impl CreateFrameDialog {
     pub fn geometry(&self) -> Result<FrameGeometry, (GeometryField, String)> {
         use GeometryField::{Height, Left, Top, Width};
         let read = |field: GeometryField, text: &str| {
+            let held = match field {
+                Width => self.shown.width,
+                Height => self.shown.height,
+                Top => self.shown.top,
+                Left => self.shown.left,
+            };
+            if crate::lengths::unchanged(text, &crate::style_properties::inches(held)) {
+                return Ok(held);
+            }
             crate::lengths::parse_length(text).ok_or_else(|| {
                 (
                     field,
@@ -583,8 +595,9 @@ impl CreateFrameDialog {
                     Err((
                         field,
                         format!(
-                            "{name} is at most {} in here, so that the frame stays on the page.",
-                            show(high.max(0))
+                            "{name} is at most {} {} here, so that the frame stays on the page.",
+                            show(high.max(0)),
+                            crate::lengths::suffix()
                         ),
                     ))
                 } else {

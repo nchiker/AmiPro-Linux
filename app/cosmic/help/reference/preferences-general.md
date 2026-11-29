@@ -20,6 +20,7 @@ The General page holds these settings, in sections.
 
 ## Editing
 
+- **Measurement unit**: Inches (the first choice) or Centimetres. Lengths in dialogs, panels, and the rulers are shown in it, and a number you type without a unit is read in it; `in`, `"`, `cm`, `mm`, and `pt` always work. Changing it closes any open panel. Documents are not changed by it.
 - **Undo levels** (1 to 1000): how many steps Undo can go back.
 - **Recent files in the File menu** (0 to 9).
 

@@ -167,12 +167,14 @@ fn send(action: EnvelopeAction) -> Message {
 }
 
 fn inches_text(twips: i32) -> String {
-    let inches = f64::from(twips) / 1_440.0;
-    let text = format!("{inches:.2}");
+    let text = crate::lengths::show(twips);
     text.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
 fn inches_of(text: &str) -> Option<i32> {
+    if crate::lengths::unit() != crate::lengths::Unit::Inches {
+        return crate::lengths::parse_signed(text);
+    }
     let value: f64 = text
         .trim()
         .trim_end_matches('"')
@@ -241,7 +243,7 @@ pub fn panel<'a>(
                     .on_input(|text| send(EnvelopeAction::CustomHeight(text)))
                     .width(Length::Fixed(64.0))
                     .into(),
-                widget::text::caption("in").into(),
+                widget::text::caption(crate::lengths::suffix()).into(),
             ])
             .spacing(4)
             .align_y(cosmic::iced::Alignment::Center)
@@ -343,7 +345,7 @@ pub fn panel<'a>(
                     .on_input(move |text| send(EnvelopeAction::Offset(index, text)))
                     .width(Length::Fixed(64.0))
                     .into(),
-                widget::text::caption("in").into(),
+                widget::text::caption(crate::lengths::suffix()).into(),
             ])
             .spacing(4)
             .align_y(cosmic::iced::Alignment::Center)

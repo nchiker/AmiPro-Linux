@@ -118,6 +118,12 @@ const PATTERNS: [(u16, &str); 12] = [
 ];
 
 /// Grid Settings' spacings (Fine, Medium, Coarse).
+const METRIC_SPACINGS: [(i32, &str); 3] = [
+    (180, "Fine (0.32 cm)"),
+    (360, "Medium (0.64 cm)"),
+    (720, "Coarse (1.27 cm)"),
+];
+
 const SPACINGS: [(i32, &str); 3] = [
     (180, "Fine (⅛ in)"),
     (360, "Medium (¼ in)"),
@@ -205,6 +211,16 @@ impl DrawingProperties {
             return (0..=359)
                 .contains(&degrees)
                 .then_some(Submitted::Step(degrees * 10));
+        }
+        // A box left as shown keeps the object's place.
+        let held = shown.bounds.map(|rect| match field {
+            Field::Left => i32::from(rect.left),
+            Field::Top => i32::from(rect.top),
+            Field::Width => rect.width(),
+            _ => rect.height(),
+        })?;
+        if crate::lengths::unchanged(text, &crate::style_properties::inches(held)) {
+            return None;
         }
         let value = signed_length(text)?;
         let rect = shown.bounds?;
@@ -417,7 +433,7 @@ pub fn panel<'a>(
             label,
             widget::row::with_children(vec![
                 input(state, &shown, mode, field, placed),
-                widget::text::body("in").into(),
+                widget::text::body(crate::lengths::suffix()).into(),
             ])
             .spacing(4)
             .align_y(cosmic::iced::Alignment::Center)
@@ -573,7 +589,16 @@ pub fn panel<'a>(
     );
     body.push(row(
         "Spacing",
-        choice(&SPACINGS, mode.grid.spacing, true, PropertyAction::Spacing),
+        choice(
+            if crate::lengths::unit() == crate::lengths::Unit::Inches {
+                &SPACINGS
+            } else {
+                &METRIC_SPACINGS
+            },
+            mode.grid.spacing,
+            true,
+            PropertyAction::Spacing,
+        ),
     ));
     body.push(row(
         "Shown as",

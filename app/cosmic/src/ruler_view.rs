@@ -199,13 +199,13 @@ impl<Message> RulerView<'_, Message> {
         (x - self.paper_x()) / self.view.scale.max(f32::EPSILON)
     }
 
-    /// Tick positions (x in pixels within the ruler, inch number) for a
-    /// ruler `width` wide: one per inch across the page.
+    /// Tick positions (x in pixels within the ruler, its number) for a
+    /// ruler `width` wide: one per inch or centimetre across the page.
     pub fn ticks(&self, width: f32) -> Vec<(f32, u32)> {
         let Some(page) = self.view.pages.get(self.page) else {
             return Vec::new();
         };
-        let inch = 1_440.0 * self.view.scale;
+        let inch = crate::lengths::unit().per_unit() as f32 * self.view.scale;
         (0..)
             .map(|index| (self.paper_x() + index as f32 * inch, index))
             .take_while(|(x, _)| *x <= self.paper_x() + page.width + 0.5)
@@ -614,16 +614,18 @@ where
             Rectangle::new(Point::new(strip.x, middle), Size::new(strip.width, 1.0)),
             QUIET,
         );
-        // Quarter-inch ticks up from the bottom, the inches longer and
-        // numbered in the lower half.
-        let quarter = 360.0 * self.view.scale;
+        // Ticks up from the bottom (quarter inches, or half
+        // centimetres), the whole units longer and numbered in the lower
+        // half.
+        let (twips, parts) = tick_step();
+        let quarter = twips * self.view.scale;
         let mut x = paper_left;
         let mut index = 0u32;
         while x <= paper_right + 0.5 && quarter > 2.0 {
             if x >= SELECTOR && x <= bounds.width {
-                let length = match index % 4 {
+                let length = match index % parts {
                     0 => 6.0,
-                    2 => 4.0,
+                    half if half * 2 == parts => 4.0,
                     _ => 2.0,
                 };
                 fill(
@@ -639,7 +641,7 @@ where
             index += 1;
         }
         for (x, inch) in self.ticks(bounds.width) {
-            if inch > 0 && x > SELECTOR + 8.0 {
+            if inch > 0 && inch % label_every(self.view.scale) == 0 && x > SELECTOR + 8.0 {
                 renderer.fill_text(
                     text::Text {
                         content: inch.to_string(),
@@ -818,7 +820,29 @@ pub fn kind_name(kind: TabKind) -> &'static str {
     }
 }
 
+/// The rulers' tick spacing in twips and the ticks to a numbered unit.
+pub(crate) fn tick_step() -> (f32, u32) {
+    match crate::lengths::unit() {
+        crate::lengths::Unit::Inches => (360.0, 4),
+        crate::lengths::Unit::Centimetres => (283.5, 2),
+    }
+}
+
+/// Every how many units a number stands: each, or each second centimetre
+/// when they are too close to read.
+pub(crate) fn label_every(scale: f32) -> u32 {
+    if crate::lengths::unit() == crate::lengths::Unit::Centimetres && 567.0 * scale < 18.0 {
+        2
+    } else {
+        1
+    }
+}
+
 /// A position from the paper's left edge, as Ami Pro's ruler row showed it.
 pub fn inches(twips: f32) -> String {
-    format!("{:.2} in", twips / 1_440.0)
+    format!(
+        "{} {}",
+        crate::lengths::show(twips.round() as i32),
+        crate::lengths::suffix()
+    )
 }

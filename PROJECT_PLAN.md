@@ -383,7 +383,8 @@ The user: colour selection "more like modern color selectors. Easier to choose w
   - The ranked checklist is in `docs/SESSION_HANDOFF.md`. No blocker for development; core and app Clippy pass.
 
 - 2026-11-28, pasting a spreadsheet (`UI_SPEC.md` §51): built; next: the user's physical check with Gridcraft.
-- 2026-11-28, AutoCorrect (§52) built. Next (user approved): the settings bugs and missing Preferences settings, paper size and measurement unit; the test cleanup.
+- 2026-11-28, AutoCorrect (§52) built.
+- 2026-11-29, Preferences and measurement unit (§53) and the test cleanup done. Next: the user's physical checks (`docs/SESSION_HANDOFF.md`); deciding on the text editor's removal. No blocker.
 
 ## Execution and reporting
 

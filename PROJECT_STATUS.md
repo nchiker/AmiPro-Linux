@@ -15,6 +15,7 @@ From 2026-11-04 (SU1), each run adds one line here; its details are in its docs/
 - 2026-11-28, AutoCorrect (`UI_SPEC.md` §52): built with Preferences › AutoCorrect and Tools › AutoCorrect…; scenarios found and two fixes made (a caret moved away and back; a changed letter's format). Physical check pending; typing measured (about 0.1 ms more on a key ending a word).
 - 2026-11-28, Preferences (`UI_SPEC.md` §53): fixed Ctrl+N ignoring the default style sheet, the default language missed by other new documents, Save as a Style Sheet's start folder, and the save error's wording; added a Proofing page, note, glossary, outline-style, and paper settings. Physical check pending; measurement unit next.
 - 2026-11-28, measurement unit (§53): inches or centimetres; scenarios found nine defects (among them an inch value left in a box being read as centimetres, and untouched boxes moving lengths by a few twips), all fixed. Physical check pending.
+- 2026-11-29, test cleanup: the normal build's test phase from about 480 s to about 70 s; default 858 pass, text editor 138; handoff in `docs/SESSION_HANDOFF.md`.
 
 **Phase:** Phase 6 close-out; the Phase 5 queue is complete (runs A–D built; runs C and D await the physical check). Older phase text below is kept as a record.
 

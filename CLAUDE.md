@@ -22,6 +22,7 @@
 - Save writes over a `.SAM` after the loss check, keeping `NAME.SAM.bak` the first time; imports and STY files are never written over. A run of typing undoes as one step (SU4: `TypingRun` in `main.rs`, `History::changes`).
 - Open from outside (`launch.rs`; `docs/INSTALL.md`): `amipro-linux FILE…` opens files; with a window running, libcosmic's single-instance D-Bus activation (`run_single_instance`, name `org.amipro_linux.AmiPro`) hands them over (`ActivateAction("open", absolute paths)` or `Open(file:// uris)` → `Message::OpenPaths`; a failure shows `open_problem`). Scenarios in `scenario_tests/launch.rs`; D-Bus handoff checked on a private Xwayland 2026-11-22; physical check done 2026-11-22 on the installed `.deb` (command line, second launch into the running window, file manager Open with).
 - Help (P6.4, `UI_SPEC.md` §45): own Markdown topics in `app/cosmic/help/<area>/<topic>.md`, embedded by `build.rs`; `help.rs` (parse, search, context, history), `help_panel.rs` (rail panel, F1 contexts, the coverage test and its exemption list), `docs/HELP_AUTHORING.md` (original wording only). A new panel or menu command needs a topic context or a line in the exemption list.
+- 2026-11-28/29 (`UI_SPEC.md` §51–§53; `docs/SESSION_HANDOFF.md`): pasting a spreadsheet (`table_paste.rs`, `crates/exchange/src/html_table.rs`), AutoCorrect (`autocorrect_commands.rs`, `crates/editing/src/autocorrect.rs`), the missing Preferences settings with paper and measurement unit (`lengths.rs`, `blank_document.rs`; a length box left as shown keeps the stored value), and the test cleanup. Physical checks pending.
 - Every run adds its area's scenarios to `app/cosmic/src/scenario_tests/` (one module per area, one checker after every step); they pass before the user's physical check.
 
 ## Repository layout
@@ -43,7 +44,7 @@ No top-level `src/`. A dependency-free core Cargo workspace (edition 2024) plus 
 
 `app/cosmic/src/` by area (the normal build is the `page-surface` feature; `UI_SPEC.md` has a section per area):
 
-- Shell: `main.rs` (app, sessions, update/view, most tests), `command.rs` (the command registry, menus, shortcuts), `chrome.rs`, `file_workflow.rs`, `lengths.rs`, `workspace_geometry.rs`.
+- Shell: `main.rs` (app, sessions, update/view; its tests are in `session_tests.rs`, `editor_tests.rs`, `test_support.rs`, and modules' `app_tests`), `command.rs` (the command registry, menus, shortcuts), `chrome.rs`, `file_workflow.rs`, `lengths.rs`, `workspace_geometry.rs`.
 - Page surface: `page_surface.rs`, `page_view.rs`, `page_editing.rs`, `page_commands.rs`, `page_preview.rs`, `view_modes.rs`, `page_layout.rs` (COSMIC Text `Shaper`, `SessionPages`), `page_dialogs.rs`, `page_layout_properties.rs`, `ruler.rs`, `ruler_view.rs`, `ruler_vertical.rs`, `frame_editing.rs`, `frame_inspector.rs`.
 - Styles and text: `style_dialogs.rs`, `style_properties.rs`, `character_dialogs.rs`, `colours.rs`, `colour_control.rs`.
 - Objects: `chart_commands.rs`, `chart_panel.rs`, `equation_commands.rs`, `equation_panel.rs`, `paste_special.rs`, `links_panel.rs`.
@@ -74,7 +75,7 @@ cargo clippy --offline --manifest-path app/cosmic/Cargo.toml --all-targets -- -D
 cargo run --offline --manifest-path app/cosmic/Cargo.toml                     # the app
 ```
 
-- Last counts (2026-11-25): core 802 (+30 ignored); COSMIC 784 default, 137 text editor, 791 all features (88, 9, 88 ignored). A full default or all-features app run takes about 10–11 minutes in debug (over the 10-minute foreground limit: run it in the background). Core and app Clippy pass. `tools/test-changed.sh` runs only the affected tests. Run the test steps with `AMIPRO_STYLES` unset (the style-sheet tests count sheets); set it for corpus and layout runs only.
+- Last counts (2026-11-29): core 831 (+30 ignored); COSMIC default 858 (97 ignored), text editor 138 (9 ignored); all features not run since 2026-11-28 (813). Dependencies build at opt-level 2 in dev and test: a default app test run takes about 70 s once built (a full rebuild about 14 minutes: run it in the background). `RUSTC_BOOTSTRAP=1` (for `--report-time`) rebuilds every dependency. `tools/test-changed.sh` runs only the affected tests. Run the test steps with `AMIPRO_STYLES` unset (the style-sheet tests count sheets); set it for corpus and layout runs only.
 - `tools/verify.sh [--quick] [--release] [--corpus]`: fmt, Clippy, tests (logs in `target/verify/`; the text editor and all-features builds only with `--release`; routine checks are the core and the normal app build; user, 2026-11-28). `tools/corpus.sh`: corpus audit. `tools/bench-ab.sh BASE_REV [ROUNDS]`: release A/B.
 - The ignored twin, benchmark, census, and comparison commands are in `docs/TEST_COMMANDS.md`.
 - Benchmark caution: the host runs other workloads (governor `powersave`); compare with interleaved A/B runs, not old numbers.

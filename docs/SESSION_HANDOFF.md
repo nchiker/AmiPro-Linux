@@ -1,75 +1,61 @@
 # Session Handoff
 
-**Updated:** 2026-11-25, after the UI work of 2026-11-25 (save type, drag
-selection, vertical ruler, Format Painter, the UI and modal dialog reviews,
-Preferences, opening zoom), its scenarios, and two follow-up fixes.
-`PROJECT_PLAN.md` is authoritative for sequencing. The previous handoff (open
-from outside) is in `docs/HANDOFF_ARCHIVE.md`.
+**Updated:** 2026-11-29, after pasting a spreadsheet, AutoCorrect, the
+Preferences work, the measurement unit, and the test cleanup.
+`PROJECT_PLAN.md` is authoritative for sequencing. The previous handoff (UI
+work) is in `docs/HANDOFF_ARCHIVE.md`.
 
-## What was built (`39ef6c6`..`c70c6fd`)
+## What was built (`07ccabb` onward)
 
-- Preferences > General > Save new documents as (`UI_SPEC.md` section 46).
-- Selecting past the window's edge auto-scrolls; a drag stays in the flow it
-  started in, so a selection spans pages (section 47).
-- View > Vertical Ruler with draggable top and bottom margins (section 48).
-- Format Painter, Copy Format and Paste Format (Ctrl+Alt+C, Ctrl+Alt+V),
-  Format > Fast Format submenu (section 49).
-- UI review and modal dialog review (section 50): one rail panel header, menus
-  regrouped, Preferences in three pages (Folders restyled), one key table for
-  dialogs (Esc, Enter, first focus), Promote/Demote icons.
-- Preferences > View > Open documents at; Custom zoom (91%) by default, taken
-  by every new tab.
-- `2229639`: during drag auto-scroll a redraw still asks for the input method
-  (it did not).
-- `d7f8bd2`: at fractional zoom the recorded scroll offset is the drawn (whole
-  pixel) one (was 992.96 against 993).
-- `c70c6fd`: scenarios `selecting`, `format_painter`, `vertical_ruler`,
-  `preferences`, `dialogs`. They found one bug, fixed: Go To opened with the
-  current page in its box and the cursor after it (Ctrl+G, 3, Enter asked for
-  page 13). A dialog's first field is now selected when it opens.
-- `tools/test-changed.sh` runs only the tests a change can affect.
+- Pasting a spreadsheet (`UI_SPEC.md` §51): HTML that is one table makes a
+  table or fills cells, with its look. Fixed: rich text pasted in a table went
+  into one cell; tabbed text pasted in a table removed the cells' lines.
+- AutoCorrect (§52), set up in Preferences > AutoCorrect.
+- Preferences (§53): Proofing page; note, glossary, outline-style, paper, and
+  measurement-unit settings. Fixed: Ctrl+N ignored the default style sheet;
+  other new documents missed the default language; Save as a Style Sheet
+  ignored the style folders; the save error named the toolbar.
+- Measurement unit: inches or centimetres.
+- Tests: routine app checks are the normal build only (user, 2026-11-28); the
+  text editor and all features run with `tools/verify.sh --release`. Seven
+  duplicates removed, nine empty screenshot tests ignored, dependencies at
+  opt-level 2 in dev builds, faster click sweeps, no spelling pause, one shared
+  grammar checker, `main.rs`'s tests moved to modules, `tools/bench-ab.sh`
+  times the page editor. The five ideas of 2026-11-25 are done.
 
-## Checked (2026-11-25, code at `c70c6fd`, `AMIPRO_STYLES` unset)
+## Checked (code at `172fb91`, `AMIPRO_STYLES` unset)
 
-- COSMIC default 784 pass (88 ignored); text editor 137 (9 ignored); all
-  features 791 (88 ignored); core 802 (30 ignored).
-- App Clippy (`--all-features --all-targets -D warnings`) and `cargo fmt
-  --check` (core and app) pass.
-- Core `cargo clippy --workspace --all-targets -- -D warnings` passes after two
-  `needless_range_loop` fixes in `crates/ami-formats/src/info.rs` (rustc
-  1.100.0); core tests rerun afterwards: 802 pass (30 ignored).
-- Corpus audit, release build and VM comparison were not run.
-- Layer 3: nothing newly accepted. The scenarios are headless widget and
-  message tests. (The cross-page drag defect had been found on a private
-  Xwayland before `1d66957`.)
+- Core 831 pass (30 ignored; last run at `32b8424`, core unchanged since).
+- App default 858 pass (97 ignored), test phase about 63-70 s (about 480 s
+  before). A rebuild after touching `main.rs` went from 10 s to 16 s (one
+  measurement); the first full rebuild took about 14 minutes.
+- Text editor 138 pass (9 ignored), its Clippy passes (four unused-dependency
+  warnings from Cargo). The measurement unit commit had broken this build;
+  fixed in `172fb91`.
+- App Clippy (default) and fmt pass.
+- All features: last full run 813 pass at `07ccabb`'s code; since then only a
+  compile check (passes). Run `tools/verify.sh --release` before a release.
+- AutoCorrect typing (release, README31): letters unchanged; keys ending a
+  word about 0.1 ms slower at the median.
+- Corpus audit, release gate, and VM comparison were not run.
+- Layer 3: nothing newly accepted.
 
-## Physical checks: PASS (user, 2026-11-25)
+## Physical checks pending (most important first)
 
-On the release build run with `cargo run --release`, the user reported "all
-passed" for this ranked list:
-
-1. Drag across pages: select from page 1 into page 2 over the footer and
-   header; hold below and above the window (speed, stopping on release);
-   Shift+click; copy and paste elsewhere.
-2. Menus: Format > Fast Format, Edit > Go To, the File, View and Tools groups.
-3. Preferences: the three pages, nothing overlapping at 900 x 640; Folders.
-4. Format Painter: the toolbar button once and twice, the pointer and status
-   line; Ctrl+Alt+C and Ctrl+Alt+V (does the desktop take them?); Esc.
-5. View > Vertical Ruler: light and dark, drag both margins, restart.
-6. Save As for each "Save new documents as" choice: the name, type and filter
-   the desktop's chooser shows (only what it is given is tested).
-7. Dialogs: Ctrl+G, a number, Enter; Ctrl+W on a changed document (Enter
-   saves, Esc cancels); Enter does nothing in Delete Frame, Revert, Replace.
-8. Promote and Demote icons beside the indent icons, light and dark.
-9. Zoom: documents open at 91% (is that the right size?); change Open
-   documents at; each tab keeps its zoom.
-
-Still outstanding from before: the run C (table data) and run D (objects)
-checklists in `docs/Design/UI_ACCEPTANCE.md`; crash recovery after `kill -9`;
-First line bold against the VM picture; the status bar's Face and Size lists;
-visible IME preedit with a real input method.
+1. Copy cells in Gridcraft; paste in the text and in a table.
+2. AutoCorrect while typing: "teh ", Ctrl+Z; anything it changes that it
+   should not.
+3. Preferences: all five pages fit and read well; Ctrl+N with your default
+   style sheet.
+4. Centimetres: the rulers, Page Layout, and one frame's properties; then back
+   to inches.
+5. Still pending from before: crash recovery (kill -9), runs C and D.
 
 ## Open
 
-- Release 0.1.3 carries this work and is published. Physical PASS (user,
-  2026-11-25): Help > Check for Updates updated the installed 0.1.2 to 0.1.3.
+- AutoCorrect: an address without "www" (`teh.com`) is checked at the full stop.
+- Centimetres: ruler drags snap to the inch steps (`KNOWN_LIMITATIONS.md`).
+- The user leans to removing the text editor: first check what depends on it
+  (it is unmaintained). Not decided.
+- Word Pro comparison (thin sources): AutoCorrect was the pick, now built;
+  revision marking stays not planned.
